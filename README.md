@@ -132,3 +132,7 @@ No credentials or identities are stored in the repository. See
 | `Sources/Permissions` | Device Control status and prompt |
 | `Sources/Pilcrow` | The menu bar app: engine, keystroke gate, template picker, onboarding |
 | `spike/` | The measurement tool used to verify Notes' behaviour, plus end-to-end scripts |
+
+## License
+
+MIT, see [LICENSE](LICENSE).
