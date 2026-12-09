@@ -947,6 +947,20 @@ enum Spike {
                 }
                 walkMenus { p, e in if p.count == 2 && p[0].hasPrefix("3:") && p[1].hasPrefix("0:") { out("  undo item: \(AX.string(e, kAXTitleAttribute) ?? "")") } }
             case "tap-start": tapStart()
+            case "dump-app":
+                // Texts in the windows of another app (by bundle id), e.g. pilcrow's own UI.
+                if let app = NSRunningApplication.runningApplications(withBundleIdentifier: a[0]).first {
+                    let root = AXUIElementCreateApplication(app.processIdentifier)
+                    func walk(_ e: AXUIElement, _ depth: Int) {
+                        guard depth < 14 else { return }
+                        let role = AX.string(e, kAXRoleAttribute) ?? "?"
+                        let text = [kAXTitleAttribute, kAXValueAttribute, kAXDescriptionAttribute]
+                            .compactMap { AX.string(e, $0) }.filter { !$0.isEmpty }.joined(separator: " | ")
+                        if !text.isEmpty { out(String(repeating: "  ", count: depth) + "\(role): \(text)") }
+                        for c in (AX.attr(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { walk(c, depth + 1) }
+                    }
+                    for w in (AX.attr(root, kAXWindowsAttribute) as? [AXUIElement]) ?? [] { walk(w, 0) }
+                }
             case "activate": activateNotes()
             case "end":
                 // Move the caret to the end of the note.

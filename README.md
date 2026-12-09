@@ -1,0 +1,137 @@
+<p align="center"><img src="docs/icon.png" width="128" alt="pilcrow icon"></p>
+
+# pilcrow
+
+Type Markdown in Apple Notes, get Notes formatting as you type.
+
+pilcrow is a small menu bar app for macOS 27 on Apple Silicon. It watches the note you're
+typing in and replaces Markdown with Notes' own formatting as soon as you finish a trigger.
+`# ` becomes a heading, `**bold**` becomes bold, and `/` inserts a template.
+
+Notes stays the only place your notes live:
+- pilcrow works through macOS Accessibility and Notes' own menus, the way a person would.
+- It never reads or writes the Notes database.
+- It uses no AppleScript for content, injects no code and uses no private APIs.
+- It sends nothing over the network and doesn't log note content.
+
+## What it does
+
+**At the start of a paragraph**
+
+| Type | Result |
+|---|---|
+| `# ` | Heading |
+| `## ` or `### ` | Subheading |
+| `> ` | Block quote |
+| `[] `, `[ ] `, `- [ ] ` | Checklist |
+| ```` ``` ```` + Return | Monostyled |
+| `---` + Return | Divider |
+
+Lists (`- `, `* `, `1. `) are left to Notes, which already converts them.
+
+**Anywhere in a paragraph**
+
+| Type | Result |
+|---|---|
+| `**text**` or `__text__` | **bold** |
+| `*text*` or `_text_` | *italic* |
+| `~~text~~` followed by a space or punctuation | ~~strikethrough~~ |
+
+`snake_case_names`, `2*3*4` and `a**b**` stay as they are.
+
+**Templates**
+
+1. Type `/` at the start of a paragraph or after a space. A list of your templates appears.
+2. Keep typing to filter.
+3. Press ↑/↓ to choose and ↩ to insert. esc closes the list.
+
+The template is inserted with Notes' own "Paste as Markdown". Your clipboard is put back
+afterwards.
+
+Templates are Markdown files in `~/Library/Application Support/pilcrow/Templates`. To get
+there, use "Open Templates Folder…" in the menu. They can use these placeholders:
+
+| Placeholder | Result |
+|---|---|
+| `{{date}}`, `{{time}}`, `{{datetime}}` | `2026-12-09`, `14:05`, `2026-12-09 14:05` |
+| `{{weekday}}` | `Wednesday` (in your language) |
+| `{{date:d. MMMM yyyy}}` | any `DateFormatter` pattern |
+| `{{clipboard}}` | the text on the clipboard |
+| `{{cursor}}` | where the cursor goes after inserting |
+
+**Undo**
+- One ⌘Z right after a conversion brings back what you typed.
+- Block quotes and templates with `{{cursor}}` take two.
+
+The menu bar icon (¶) has a master switch, a switch per trigger, the templates folder,
+Launch at Login, and the welcome window with a cheat sheet. The app is in English and
+German.
+
+## Install
+
+```bash
+brew install --cask OWNER/tap/pilcrow
+```
+
+Or download the zip from the releases page and move `pilcrow.app` to Applications.
+
+On first launch, pilcrow asks for one permission: **System Settings › Privacy & Security ›
+Device Control and Data Access** (called Accessibility before macOS 27). It needs this to
+read the text around the cursor in Notes, press Notes' Format menu items, and hold back your
+keystrokes for the few milliseconds a conversion takes. No other permission is needed.
+
+## Known limitations
+
+- **Toggles:**
+  - Notes' format menu items are toggles, and pilcrow can't always read the current state.
+  - `> ` inside an existing quote, or `[ ] ` inside a checklist item, switches the style
+    off.
+  - In a block quote, `**x**` on text that is already bold makes it plain.
+- **Strikethrough** converts one character later than bold and italic. Notes would
+  otherwise keep typing struck through, and that can't be switched off from outside.
+- **Smart Dashes:** if Smart Dashes is on, `--` + Return also makes a divider.
+- **Heading levels:** `#` maps to Heading, and `##`/`###` to Subheading. Notes' own
+  "Paste as Markdown" maps `#` to Title, and so do templates.
+- **Links** (`[text](url)`) aren't converted while typing. Templates and Paste as Markdown
+  handle them.
+- **Template Markdown rules:** an empty `- ` line under text reads as a heading underline,
+  and an empty `- [ ] ` stays text.
+- **Very fast typing:** a conversion may wait for a short pause. Text is never moved or
+  lost.
+
+The phase reports in [`docs/`](docs) record every measurement behind these choices.
+
+## Build
+
+You need Xcode 27 (Swift 6) and macOS 27 on Apple Silicon.
+
+```bash
+swift test                     # MarkdownTriggerCore unit tests
+scripts/build-app.sh           # build/pilcrow.app, signed with your "Apple Development" cert
+open build/pilcrow.app
+```
+
+Use a stable signing identity: macOS ties the Device Control permission to it, and ad-hoc
+builds would lose the permission on every rebuild.
+
+**Release** (Developer ID, notarized, stapled):
+
+```bash
+xcrun notarytool store-credentials pilcrow-notary --apple-id <id> --team-id <team>   # once
+scripts/release.sh 1.0.0
+```
+
+This writes `dist/pilcrow-1.0.0.zip` and `dist/pilcrow.rb`, the cask with its sha256 filled
+in. No credentials or identities are stored in the repository. Override the defaults with
+`PILCROW_DEVELOPER_ID` and `PILCROW_NOTARY_PROFILE`. `scripts/make-icon.swift` redraws the
+app icon.
+
+**Layout**
+
+| Path | What |
+|---|---|
+| `Sources/MarkdownTriggerCore` | Pure Swift detection and rendering (UTF-16 offsets), fully unit-tested |
+| `Sources/NotesAX` | Thin Accessibility layer for Notes: text area, menus, observer, keystrokes |
+| `Sources/Permissions` | Device Control status and prompt |
+| `Sources/Pilcrow` | The menu bar app: engine, keystroke gate, template picker, onboarding |
+| `spike/` | The measurement tool used to verify Notes' behaviour, plus end-to-end scripts |
