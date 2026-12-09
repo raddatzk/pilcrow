@@ -70,7 +70,7 @@ German.
 ## Install
 
 ```bash
-brew install --cask OWNER/tap/pilcrow
+brew install --cask raddatzk/tap/pilcrow
 ```
 
 Or download the zip from the releases page and move `pilcrow.app` to Applications.
@@ -106,25 +106,22 @@ The phase reports in [`docs/`](docs) record every measurement behind these choic
 You need Xcode 27 (Swift 6) and macOS 27 on Apple Silicon.
 
 ```bash
-swift test                     # MarkdownTriggerCore unit tests
-scripts/build-app.sh           # build/pilcrow.app, signed with your "Apple Development" cert
-open build/pilcrow.app
+make test        # MarkdownTriggerCore unit tests
+make run         # build/pilcrow.app (signed with Developer ID, like the release) and launch it
 ```
 
-Use a stable signing identity: macOS ties the Device Control permission to it, and ad-hoc
-builds would lose the permission on every rebuild.
+The Device Control permission is tied to the signing identity. `make build` therefore signs
+with Developer ID, so dev builds and the installed app share one grant. With
+`IDENTITY="Apple Development"` or `IDENTITY=-` (ad-hoc), a build needs its own grant.
 
-**Release** (Developer ID, notarized, stapled):
+Releases are built by CI from a `v*` tag:
+- Developer ID signing, notarization and stapling,
+- a GitHub release,
+- and the cask in `raddatzk/homebrew-tap`.
 
-```bash
-xcrun notarytool store-credentials pilcrow-notary --apple-id <id> --team-id <team>   # once
-scripts/release.sh 1.0.0
-```
-
-This writes `dist/pilcrow-1.0.0.zip` and `dist/pilcrow.rb`, the cask with its sha256 filled
-in. No credentials or identities are stored in the repository. Override the defaults with
-`PILCROW_DEVELOPER_ID` and `PILCROW_NOTARY_PROFILE`. `scripts/make-icon.swift` redraws the
-app icon.
+No credentials or identities are stored in the repository. See
+[docs/RELEASE.md](docs/RELEASE.md) for the setup and for local releases.
+`scripts/make-icon.swift` (`make icon`) redraws the app icon.
 
 **Layout**
 
