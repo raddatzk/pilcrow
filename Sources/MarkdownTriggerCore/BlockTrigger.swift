@@ -61,27 +61,9 @@ public struct BlockAction: Equatable, Sendable {
     }
 }
 
-/// The text right before the caret, as read from the document.
-public struct BlockContext: Equatable, Sendable {
-    /// Document text ending exactly at the caret. The last character is the one just typed.
-    public var textBeforeCaret: String
-    /// UTF-16 offset of the first unit of `textBeforeCaret` in the document.
-    /// `0` means the text starts at the beginning of the document.
-    public var start: Int
-
-    public init(textBeforeCaret: String, start: Int) {
-        precondition(start >= 0)
-        self.textBeforeCaret = textBeforeCaret
-        self.start = start
-    }
-
-    /// UTF-16 offset of the caret in the document.
-    public var caret: Int { start + textBeforeCaret.utf16Length }
-}
-
 /// Decides whether the character just typed completes a block trigger.
 public struct BlockTriggerDetector: Sendable {
-    /// How many UTF-16 units before the caret callers should pass in `BlockContext`.
+    /// How many UTF-16 units before the caret callers should pass in `TypingContext`.
     /// Enough for the longest prefix plus a language tag after ```` ``` ````, plus the
     /// paragraph break in front of it.
     public static let lookbehind = 32
@@ -96,7 +78,7 @@ public struct BlockTriggerDetector: Sendable {
     /// inserted in one go (fast typing can coalesce several keystrokes into one change).
     /// A trigger counts only if its completing Space/Return is among the inserted units;
     /// characters typed after it stay in place (the caller keeps the caret after them).
-    public func detect(_ context: BlockContext, insertedLength: Int) -> BlockAction? {
+    public func detect(_ context: TypingContext, insertedLength: Int) -> BlockAction? {
         let units = Array(context.textBeforeCaret.utf16)
         guard insertedLength > 0 else { return nil }
         let earliestCut = max(1, units.count - insertedLength + 1)
@@ -106,7 +88,7 @@ public struct BlockTriggerDetector: Sendable {
             if last == Unit.space || Unit.isParagraphSeparator(last) {
                 // Cutting right after an ASCII unit never splits a surrogate pair.
                 let prefix = String(decoding: units[..<cut], as: UTF16.self)
-                if let action = detect(BlockContext(textBeforeCaret: prefix, start: context.start)) {
+                if let action = detect(TypingContext(textBeforeCaret: prefix, start: context.start)) {
                     return action
                 }
             }
@@ -115,7 +97,7 @@ public struct BlockTriggerDetector: Sendable {
         return nil
     }
 
-    public func detect(_ context: BlockContext) -> BlockAction? {
+    public func detect(_ context: TypingContext) -> BlockAction? {
         let units = Array(context.textBeforeCaret.utf16)
         guard let last = units.last else { return nil }
 
@@ -206,15 +188,5 @@ public struct BlockTriggerDetector: Sendable {
             i -= 1
         }
         return documentStart ? 0 : nil
-    }
-}
-
-enum Unit {
-    static let space: UInt16 = 0x20
-    static let tab: UInt16 = 0x09
-
-    /// `\n`, `\r` and U+2029 end a paragraph. U+2028 (Shift-Return, line separator) does not.
-    static func isParagraphSeparator(_ u: UInt16) -> Bool {
-        u == 0x0A || u == 0x0D || u == 0x2029
     }
 }

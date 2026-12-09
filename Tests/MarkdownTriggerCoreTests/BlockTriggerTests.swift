@@ -4,7 +4,7 @@ import Testing
 private let detector = BlockTriggerDetector()
 
 private func detect(_ text: String, start: Int = 0, using d: BlockTriggerDetector = detector) -> BlockAction? {
-    d.detect(BlockContext(textBeforeCaret: text, start: start))
+    d.detect(TypingContext(textBeforeCaret: text, start: start))
 }
 
 @Suite("Space triggers")
@@ -144,7 +144,7 @@ struct NewlineTriggerTests {
 @Suite("Coalesced insertions")
 struct BurstTests {
     private func detect(_ text: String, inserted: Int, start: Int = 0) -> BlockAction? {
-        detector.detect(BlockContext(textBeforeCaret: text, start: start), insertedLength: inserted)
+        detector.detect(TypingContext(textBeforeCaret: text, start: start), insertedLength: inserted)
     }
 
     @Test func spaceTriggerFollowedByTypedText() {
@@ -198,7 +198,7 @@ struct OffsetTests {
     }
 
     @Test func caretIsStartPlusUTF16Length() {
-        #expect(BlockContext(textBeforeCaret: "a😀", start: 10).caret == 13)
+        #expect(TypingContext(textBeforeCaret: "a😀", start: 10).caret == 13)
     }
 
     @Test func lookbehindCoversLongestTrigger() {
