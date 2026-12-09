@@ -362,6 +362,7 @@ enum Spike {
     static var resetDelay = 0.0
     static var readMarkBeforeReset = false
     static var resetViaKey = false
+    static var resetViaPid = false
 
     /// Current line (range + text up to the caret).
     static func currentLine(_ el: AXUIElement) -> (start: Int, text: String, caret: Int)? {
@@ -536,11 +537,62 @@ enum Spike {
         }
         pump(resetDelay)
         if resetViaKey {
-            key("cmd+\(char)", hid: true)
+            key("cmd+\(char)", hid: !resetViaPid)
         } else {
             _ = AX.press(item)
         }
         out(String(format: "inline3 conversion took %.1f ms", (CACurrentMediaTime() - s) * 1000))
+    }
+
+    /// Variant 4: no polling. Delete markers, select inner text, AXPress, then post → to the
+    /// Notes process to collapse the selection at the end, then reset (`press` = AXPress again,
+    /// `keyb`/`keyi` = ⌘B/⌘I posted to the pid, `none`). Tests whether pid-posted keys run
+    /// after the AXPress action.
+    static func convertInline4(marker: String, reset: String, path: [Int]) {
+        guard let el = focused(), let line = currentLine(el) else { return }
+        let u = Array(line.text.utf16), m = Array(marker.utf16)
+        guard u.count >= 2 * m.count + 1, Array(u.suffix(m.count)) == m else { out("! no closing marker"); return }
+        let closeAt = u.count - m.count
+        var openAt: Int?
+        var i = closeAt - m.count - 1
+        while i >= 0 { if Array(u[i..<(i + m.count)]) == m { openAt = i; break }; i -= 1 }
+        var item: AXUIElement?
+        walkMenus { p, e in if p.compactMap({ Int($0.split(separator: ":").first ?? "") }) == path { item = e } }
+        guard let openAt, let item else { out("! no opening marker / item"); return }
+        let innerLen = closeAt - openAt - m.count
+        let innerStart = line.start + openAt
+        let s = CACurrentMediaTime()
+        _ = AX.set(el, kAXSelectedTextRangeAttribute, AX.rangeValue(line.start + closeAt, m.count))
+        _ = AX.set(el, kAXSelectedTextAttribute, "" as CFString)
+        _ = AX.set(el, kAXSelectedTextRangeAttribute, AX.rangeValue(innerStart, m.count))
+        _ = AX.set(el, kAXSelectedTextAttribute, "" as CFString)
+        _ = AX.set(el, kAXSelectedTextRangeAttribute, AX.rangeValue(innerStart, innerLen))
+        _ = AX.press(item)
+        let saved = typeDelay; typeDelay = 0
+        key("right", hid: false)
+        switch reset {
+        case "press": _ = AX.press(item)
+        case "pollpress":
+            // Wait until → has collapsed the selection (so the format press already ran), then toggle.
+            let w = CACurrentMediaTime(); var n = 0
+            while (AX.range(AX.attr(el, kAXSelectedTextRangeAttribute))?.length ?? 1) != 0 && CACurrentMediaTime() - w < 0.3 { n += 1; usleep(300) }
+            out(String(format: "  collapsed after %.1f ms (%d polls)", (CACurrentMediaTime() - w) * 1000, n))
+            _ = AX.press(item)
+        case "markpress":
+            let w = CACurrentMediaTime(); var n = 0
+            while (AX.range(AX.attr(el, kAXSelectedTextRangeAttribute))?.length ?? 1) != 0 && CACurrentMediaTime() - w < 0.3 { usleep(300) }
+            while (AX.string(item, kAXMenuItemMarkCharAttribute) ?? "").isEmpty && CACurrentMediaTime() - w < 0.5 { n += 1; usleep(1000) }
+            out(String(format: "  mark on after %.1f ms (%d polls)", (CACurrentMediaTime() - w) * 1000, n))
+            _ = AX.press(item)
+            let w2 = CACurrentMediaTime()
+            while !(AX.string(item, kAXMenuItemMarkCharAttribute) ?? "").isEmpty && CACurrentMediaTime() - w2 < 0.5 { usleep(1000) }
+            out(String(format: "  mark off after %.1f ms", (CACurrentMediaTime() - w2) * 1000))
+        case "keyb": key("cmd+b", hid: false)
+        case "keyi": key("cmd+i", hid: false)
+        default: break
+        }
+        typeDelay = saved
+        out(String(format: "inline4 conversion took %.1f ms", (CACurrentMediaTime() - s) * 1000))
     }
 
     // MARK: Pasteboard (Paste as Markdown test)
@@ -647,7 +699,7 @@ enum Spike {
             default: break
             }
         }
-        let codes: [String: CGKeyCode] = ["z": 16 /* QWERTZ */, "return": 36, "escape": 53, "down": 125, "up": 126, "space": 49, "delete": 51, "b": 11, "h": 4, "i": 34]
+        let codes: [String: CGKeyCode] = ["z": 16 /* QWERTZ */, "return": 36, "escape": 53, "down": 125, "up": 126, "space": 49, "delete": 51, "b": 11, "h": 4, "i": 34, "right": 124, "left": 123]
         guard let last = parts.last, let code = codes[last] else { out("! unknown key \(spec)"); return }
         post(code: code, text: nil, flags: flags, hid: hid)
         out("key \(spec)")
@@ -799,8 +851,9 @@ enum Spike {
             case "inline2": convertInline2(marker: a[0], char: a[1], mods: Int(a[2])!)
             case "inline2-path": convertInline2(marker: a[0], char: nil, mods: 0, path: a.dropFirst().compactMap(Int.init))
             case "inline3": convertInline3(marker: a[0], char: a[1])
+            case "inline4": convertInline4(marker: a[0], reset: a[1], path: a.dropFirst(2).compactMap(Int.init))
             case "read-mark": readMarkBeforeReset = a.first == "1"
-            case "reset-key": resetViaKey = a.first == "1"
+            case "reset-key": resetViaKey = a.first == "1"; resetViaPid = a.count > 1 && a[1] == "pid"
             case "paste-md": pasteMarkdown(file: a[0])
             case "lines": dumpLines(from: Int(a[0])!, count: Int(a[1])!)
             case "replace":
