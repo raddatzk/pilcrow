@@ -95,9 +95,9 @@ These secrets never leave the job:
   password in the log.
 - `cleanup` runs with `if: always()`.
 
-**Runner:** pilcrow targets macOS 27 and needs the macOS 27 SDK. The workflow selects the
-newest `Xcode_27*.app` on the runner and fails with a clear message if there is none. In
-that case, move `runs-on` to the runner label that ships Xcode 27.
+**Runner:** pilcrow needs the macOS 27 SDK. The workflow runs on `xcode-27`, the arm64 image
+with macOS 27 and Xcode 27. `macos-26` ships only Xcode 26. The workflow selects the newest
+`Xcode_27*.app` and fails with a clear message if there is none.
 
 ## Cutting a release
 

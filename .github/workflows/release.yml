@@ -20,8 +20,9 @@ concurrency:
 
 jobs:
   release:
-    # Apple silicon. pilcrow needs the macOS 27 SDK; the "Select Xcode 27" step checks for it.
-    runs-on: macos-26
+    # Apple silicon with macOS 27 and Xcode 27 (macos-26 ships only Xcode 26, without the macOS 27
+    # SDK pilcrow needs). The "Select Xcode 27" step picks the newest Xcode 27 on the image.
+    runs-on: xcode-27
     timeout-minutes: 60
     # Holds the secrets; restrict its deployment refs to tags v* (and main for dry runs).
     environment: release
