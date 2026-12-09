@@ -74,8 +74,9 @@ private struct OnboardingView: View {
 
             GroupBox("At the start of a paragraph") {
                 cheatSheet([
-                    ("# ", String(localized: "Heading")),
-                    ("## ", String(localized: "Subheading")),
+                    ("# ", String(localized: "Title")),
+                    ("## ", String(localized: "Heading")),
+                    ("### ", String(localized: "Subheading")),
                     ("> ", String(localized: "Block Quote")),
                     ("[ ] ", String(localized: "Checklist")),
                     ("``` ↩", String(localized: "Monostyled")),

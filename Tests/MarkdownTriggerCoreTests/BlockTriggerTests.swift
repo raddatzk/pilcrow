@@ -10,8 +10,8 @@ private func detect(_ text: String, start: Int = 0, using d: BlockTriggerDetecto
 @Suite("Space triggers")
 struct SpaceTriggerTests {
     @Test(arguments: [
-        ("# ", BlockTrigger.heading),
-        ("## ", .subheading),
+        ("# ", BlockTrigger.title),
+        ("## ", .heading),
         ("### ", .subheading),
         ("> ", .blockQuote),
         ("[] ", .checklist),
@@ -32,14 +32,15 @@ struct SpaceTriggerTests {
     }
 
     @Test func styleIsDerivedFromTrigger() {
-        #expect(detect("# ")?.style == .heading)
+        #expect(detect("# ")?.style == .title)
+        #expect(detect("## ")?.style == .heading)
         #expect(detect("### ")?.style == .subheading)
         #expect(detect("[ ] ")?.style == .checklist)
     }
 
     @Test(arguments: ["\r", "\u{2029}"])
     func otherParagraphSeparators(separator: String) {
-        #expect(detect("x" + separator + "# ")?.trigger == .heading)
+        #expect(detect("x" + separator + "# ")?.trigger == .title)
     }
 
     @Test func softLineBreakIsNotAParagraphStart() {
@@ -159,7 +160,7 @@ struct BurstTests {
     }
 
     @Test func singleInsertionBehavesLikePlainDetect() {
-        #expect(detect("## ", inserted: 1)?.trigger == .subheading)
+        #expect(detect("## ", inserted: 1)?.trigger == .heading)
         #expect(detect("## x", inserted: 1) == nil)
     }
 

@@ -12,6 +12,7 @@
 "Quit pilcrow" = "pilcrow beenden";
 
 /* Formats (as named in the German Notes menus) */
+"Title" = "Titel";
 "Heading" = "Überschrift";
 "Subheading" = "Unterüberschrift";
 "Block Quote" = "Zitatblock";

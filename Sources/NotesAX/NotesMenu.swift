@@ -4,13 +4,15 @@ import os
 
 /// Notes menu commands pilcrow triggers.
 public enum NotesCommand: String, CaseIterable, Sendable {
-    case heading, subheading, body, monostyled, blockQuote, checklist
+    case title, heading, subheading, body, monostyled, blockQuote, checklist
     case insertDivider, bold, italic, strikethrough, pasteAsMarkdown, newNote
 
     /// Keys of the item titles in `Notes.app/Contents/Resources/MainMenu.loctable`.
     /// They identify the item independently of the UI language.
     var localizationKeys: [String] {
         switch self {
+        // Two keys carry this title; if both items exist, the shortcut picks Format › Title.
+        case .title: ["oce-6a-cN8", "tsr-4S-Glu"]
         case .heading: ["5IP-Ek-bcg"]
         case .subheading: ["emP-7O-okD"]
         case .body: ["fII-oV-esn"]
@@ -30,6 +32,7 @@ public enum NotesCommand: String, CaseIterable, Sendable {
     /// the same title and as a fallback when no title matches.
     var shortcut: MenuShortcut? {
         switch self {
+        case .title: MenuShortcut("t", .shift)
         case .heading: MenuShortcut("h", .shift)
         case .subheading: MenuShortcut("j", .shift)
         case .body: MenuShortcut("b", .shift)
@@ -48,6 +51,7 @@ public enum NotesCommand: String, CaseIterable, Sendable {
     /// English titles. US English comes from the base nib, which is not in the loctable.
     var englishTitles: Set<String> {
         switch self {
+        case .title: ["Title"]
         case .heading: ["Heading"]
         case .subheading: ["Subheading"]
         case .body: ["Body"]

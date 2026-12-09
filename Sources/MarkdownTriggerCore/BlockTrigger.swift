@@ -1,8 +1,13 @@
 /// Block-level Markdown triggers, typed at the start of a paragraph.
+///
+/// Heading levels follow Notes' own "Paste as Markdown": `#` is Title, `##` Heading and
+/// `###` Subheading.
 public enum BlockTrigger: String, CaseIterable, Codable, Sendable {
     /// `# ` + Space
+    case title
+    /// `## ` + Space
     case heading
-    /// `## ` or `### ` + Space
+    /// `### ` + Space
     case subheading
     /// `> ` + Space
     case blockQuote
@@ -16,6 +21,7 @@ public enum BlockTrigger: String, CaseIterable, Codable, Sendable {
     /// The Notes formatting this trigger produces.
     public var style: BlockStyle {
         switch self {
+        case .title: .title
         case .heading: .heading
         case .subheading: .subheading
         case .blockQuote: .blockQuote
@@ -28,7 +34,7 @@ public enum BlockTrigger: String, CaseIterable, Codable, Sendable {
     /// The key that completes the trigger.
     public var activation: Activation {
         switch self {
-        case .heading, .subheading, .blockQuote, .checklist: .space
+        case .title, .heading, .subheading, .blockQuote, .checklist: .space
         case .codeBlock, .divider: .newline
         }
     }
@@ -38,7 +44,7 @@ public enum BlockTrigger: String, CaseIterable, Codable, Sendable {
 
 /// Paragraph formats in Notes that block triggers map to.
 public enum BlockStyle: String, CaseIterable, Sendable {
-    case heading, subheading, blockQuote, checklist, monostyled, divider
+    case title, heading, subheading, blockQuote, checklist, monostyled, divider
 }
 
 /// What the caller has to do in the document: delete `deleteRange`, then apply `style` to the
@@ -114,8 +120,8 @@ public struct BlockTriggerDetector: Sendable {
 
     private static let spacePrefixes: [(prefix: [UInt16], trigger: BlockTrigger)] = {
         let table: [(String, BlockTrigger)] = [
-            ("# ", .heading),
-            ("## ", .subheading),
+            ("# ", .title),
+            ("## ", .heading),
             ("### ", .subheading),
             ("> ", .blockQuote),
             ("[] ", .checklist),

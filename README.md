@@ -6,7 +6,7 @@ Type Markdown in Apple Notes, get Notes formatting as you type.
 
 pilcrow is a small menu bar app for macOS 27 on Apple Silicon. It watches the note you're
 typing in and replaces Markdown with Notes' own formatting as soon as you finish a trigger.
-`# ` becomes a heading, `**bold**` becomes bold, and `/` inserts a template.
+`# ` becomes a title, `**bold**` becomes bold, and `/` inserts a template.
 
 Notes stays the only place your notes live:
 - pilcrow works through macOS Accessibility and Notes' own menus, the way a person would.
@@ -20,8 +20,9 @@ Notes stays the only place your notes live:
 
 | Type | Result |
 |---|---|
-| `# ` | Heading |
-| `## ` or `### ` | Subheading |
+| `# ` | Title |
+| `## ` | Heading |
+| `### ` | Subheading |
 | `> ` | Block quote |
 | `[] `, `[ ] `, `- [ ] ` | Checklist |
 | ```` ``` ```` + Return | Monostyled |
@@ -90,8 +91,6 @@ keystrokes for the few milliseconds a conversion takes. No other permission is n
 - **Strikethrough** converts one character later than bold and italic. Notes would
   otherwise keep typing struck through, and that can't be switched off from outside.
 - **Smart Dashes:** if Smart Dashes is on, `--` + Return also makes a divider.
-- **Heading levels:** `#` maps to Heading, and `##`/`###` to Subheading. Notes' own
-  "Paste as Markdown" maps `#` to Title, and so do templates.
 - **Links** (`[text](url)`) aren't converted while typing. Templates and Paste as Markdown
   handle them.
 - **Template Markdown rules:** an empty `- ` line under text reads as a heading underline,

@@ -77,8 +77,9 @@ struct MenuContent: View {
 extension BlockTrigger {
     var menuTitle: String {
         switch self {
-        case .heading: "#  " + String(localized: "Heading")
-        case .subheading: "## / ###  " + String(localized: "Subheading")
+        case .title: "#  " + String(localized: "Title")
+        case .heading: "##  " + String(localized: "Heading")
+        case .subheading: "###  " + String(localized: "Subheading")
         case .blockQuote: ">  " + String(localized: "Block Quote")
         case .checklist: "[ ]  " + String(localized: "Checklist")
         case .codeBlock: "```  " + String(localized: "Monostyled")

@@ -288,6 +288,7 @@ final class TriggerEngine {
     /// paragraph is set back to body text afterwards; the quote stays.
     private func commands(for style: BlockStyle) -> [NotesCommand] {
         switch style {
+        case .title: [.title]
         case .heading: [.heading]
         case .subheading: [.subheading]
         case .blockQuote: [.blockQuote, .body]
