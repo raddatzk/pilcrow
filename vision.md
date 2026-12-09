@@ -29,6 +29,9 @@ Notes database directly and does not use AppleScript for content.
   The app therefore needs its own onboarding: check status, open System Settings via
   `x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility`, and
   explain what to enter there manually.
+  *Verified on 27.2.1 in the Phase 1 spike (see `spike/REPORT.md`): the per-target key does
+  not exist in the SDK, the permission is called "Device Control and Data Access", and the
+  system dialog does appear.*
 - Name: **pilcrow**. Bundle ID: `me.raddatz.pilcrow`.
   `os.Logger` subsystem = bundle ID. Cask name later: `pilcrow`.
 - Icon / symbol: the pilcrow sign **¶**, i.e. the SF Symbol `paragraphsign`
