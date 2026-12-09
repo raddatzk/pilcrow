@@ -52,20 +52,17 @@ public struct NoteTextArea: Sendable, Hashable {
         (try? element.value(kAXBoundsForRangeParameterizedAttribute, range: range)).flatMap(AXElement.decodeRect)
     }
 
-    /// A value that changes when the formatting at `location` changes: character count,
-    /// caret frame and the attributed text of up to `length` characters.
+    /// A value that changes when the formatting of the characters in `range` changes
+    /// (paragraph style, font, list/checklist attributes), and only then: text typed elsewhere
+    /// does not affect it. For an empty range (e.g. an empty last paragraph) it falls back to
+    /// the caret frame at `range.location`, which follows the paragraph style's font and indent.
     /// Used to confirm that an asynchronous menu action has landed.
-    public func styleSignature(at location: Int, length: Int) -> String {
-        let count = (try? characterCount()) ?? -1
-        let caret = bounds(for: NSRange(location: location, length: 0)).map { "\($0)" } ?? "-"
-        let clamped = max(0, min(length, count - location))
-        var attributed = ""
-        if clamped > 0,
-           let a = try? element.value(kAXAttributedStringForRangeParameterizedAttribute,
-                                      range: NSRange(location: location, length: clamped)) as? NSAttributedString {
-            attributed = a.description
+    public func formattingSignature(of range: NSRange) -> String {
+        if range.length > 0,
+           let a = try? element.value(kAXAttributedStringForRangeParameterizedAttribute, range: range) as? NSAttributedString {
+            return a.description
         }
-        return "\(count)|\(caret)|\(attributed)"
+        return bounds(for: NSRange(location: range.location, length: 0)).map { "caret \($0)" } ?? "-"
     }
 
     // MARK: Writing

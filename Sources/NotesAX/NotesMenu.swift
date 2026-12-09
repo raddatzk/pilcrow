@@ -102,6 +102,12 @@ public final class NotesMenu {
 
     public func invalidate() { cache = nil }
 
+    /// Builds the cache now (~60–180 ms) so the first conversion doesn't pay for it.
+    public func warmUp() {
+        guard cache == nil else { return }
+        cache = try? buildCache()
+    }
+
     public func item(_ command: NotesCommand) throws -> AXElement {
         if cache == nil { cache = try buildCache() }
         guard let item = cache?[command] else { throw NotesAXError.menuItemNotFound(command.rawValue) }
