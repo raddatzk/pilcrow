@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import MarkdownTriggerCore
 import Observation
@@ -28,6 +29,14 @@ final class AppModel {
             let disabled = InlineTrigger.allCases.filter { !enabledInlineTriggers.contains($0) }.map(\.rawValue)
             defaults.set(disabled, forKey: Keys.disabledInlineTriggers)
             engine.inlineDetector.enabled = enabledInlineTriggers
+        engine.templatesEnabled = templatesEnabled
+        }
+    }
+
+    var templatesEnabled: Bool {
+        didSet {
+            defaults.set(templatesEnabled, forKey: Keys.templatesEnabled)
+            engine.templatesEnabled = templatesEnabled
         }
     }
 
@@ -40,10 +49,12 @@ final class AppModel {
         static let enabled = "enabled"
         static let disabledBlockTriggers = "disabledBlockTriggers"
         static let disabledInlineTriggers = "disabledInlineTriggers"
+        static let templatesEnabled = "templatesEnabled"
     }
 
     init() {
-        defaults.register(defaults: [Keys.enabled: true])
+        defaults.register(defaults: [Keys.enabled: true, Keys.templatesEnabled: true])
+        templatesEnabled = defaults.bool(forKey: Keys.templatesEnabled)
         isEnabled = defaults.bool(forKey: Keys.enabled)
         let disabled = Set((defaults.stringArray(forKey: Keys.disabledBlockTriggers) ?? []).compactMap(BlockTrigger.init(rawValue:)))
         enabledBlockTriggers = Set(BlockTrigger.allCases).subtracting(disabled)
@@ -56,6 +67,7 @@ final class AppModel {
         engine.isEnabled = isEnabled
         engine.detector.enabled = enabledBlockTriggers
         engine.inlineDetector.enabled = enabledInlineTriggers
+        engine.templatesEnabled = templatesEnabled
         startEngine = { [engine] trusted in trusted ? engine.start() : engine.stop() }
 
         if permissions.isTrusted {
@@ -76,6 +88,11 @@ final class AppModel {
 
     func setEnabled(_ trigger: InlineTrigger, _ on: Bool) {
         if on { enabledInlineTriggers.insert(trigger) } else { enabledInlineTriggers.remove(trigger) }
+    }
+
+    func openTemplatesFolder() {
+        engine.templates.ensureFolder()
+        NSWorkspace.shared.open(engine.templates.folder)
     }
 
     func requestPermission() {

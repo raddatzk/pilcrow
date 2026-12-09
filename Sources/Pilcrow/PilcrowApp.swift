@@ -15,7 +15,7 @@ struct PilcrowApp: App {
     }
 }
 
-/// Menu: global switch, block and inline triggers, permission status, quit.
+/// Menu: global switch, block and inline triggers, templates, permission status, quit.
 /// Onboarding, settings window and login item follow in a later phase.
 struct MenuContent: View {
     @Bindable var model: AppModel
@@ -43,6 +43,12 @@ struct MenuContent: View {
                 ))
                 .disabled(!model.isEnabled)
             }
+        }
+
+        Section("Templates") {
+            Toggle("/  Insert template", isOn: $model.templatesEnabled)
+                .disabled(!model.isEnabled)
+            Button("Open Templates Folder…") { model.openTemplatesFolder() }
         }
 
         Divider()

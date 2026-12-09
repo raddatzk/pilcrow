@@ -30,6 +30,19 @@ final class KeystrokeGate: @unchecked Sendable {
     private var passes: [Date] = []
     /// A conversion is running on the main thread.
     private var converting = false
+    /// The template picker is visible: ↑ ↓ ↩ ⇥ esc go to it instead of Notes.
+    private var intercepting = false
+    /// Key codes whose key down was taken, so their key up is taken too.
+    private var takenKeys: Set<Int64> = []
+
+    /// Keys the picker uses.
+    enum PickerKey: Sendable { case up, down, accept, cancel }
+    /// Called on the main thread for a key taken while intercepting.
+    nonisolated(unsafe) var onPickerKey: (@MainActor (PickerKey, CGKeyCode) -> Void)?
+
+    private static let pickerKeys: [Int64: PickerKey] = [
+        126: .up, 125: .down, 36: .accept, 76: .accept, 48: .accept, 53: .cancel,
+    ]
 
     /// Longest time a key is held (a conversion takes 5–50 ms).
     private static let maxHold: TimeInterval = 0.25
@@ -75,17 +88,20 @@ final class KeystrokeGate: @unchecked Sendable {
     }
 
     /// Starts a conversion if no key is in flight; from then on keys are held until
-    /// `endConverting`. Returns `false` if keys are in flight (convert later).
-    func beginConverting() -> Bool {
+    /// `endConverting`. Returns `false` if keys are in flight (convert later), unless `force`.
+    func beginConverting(force: Bool = false) -> Bool {
         condition.lock()
         defer { condition.unlock() }
         pruneStale()
-        guard passes.isEmpty else { return false }
+        guard passes.isEmpty || force else { return false }
         converting = true
         return true
     }
 
     func endConverting() { update { $0.converting = false } }
+
+    /// While on, the picker keys are taken from the event stream and reported via `onPickerKey`.
+    func setIntercepting(_ on: Bool) { update { $0.intercepting = on } }
 
     /// Call with `condition` locked.
     private func pruneStale() {
@@ -101,6 +117,22 @@ final class KeystrokeGate: @unchecked Sendable {
     }
 
     // MARK: Tap thread
+
+    /// Whether the picker takes this key event (key down or up). Runs on the tap thread.
+    private func takes(_ type: CGEventType, _ event: CGEvent) -> Bool {
+        let code = event.getIntegerValueField(.keyboardEventKeycode)
+        condition.lock()
+        defer { condition.unlock() }
+        if type == .keyUp { return takenKeys.remove(code) != nil }
+        guard intercepting, let key = Self.pickerKeys[code],
+              event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift]).isEmpty
+        else { return false }
+        takenKeys.insert(code)
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.onPickerKey?(key, CGKeyCode(code)) }
+        }
+        return true
+    }
 
     /// Runs on the tap thread for every key down before it goes on.
     private func keyDown(_ event: CGEvent) {
@@ -148,9 +180,15 @@ final class KeystrokeGate: @unchecked Sendable {
             if let refcon {
                 let gate = Unmanaged<KeystrokeGate>.fromOpaque(refcon).takeUnretainedValue()
                 switch type {
-                case .tapDisabledByTimeout, .tapDisabledByUserInput: gate.reenable()
-                case .keyDown: gate.keyDown(event)
-                default: break
+                case .tapDisabledByTimeout, .tapDisabledByUserInput:
+                    gate.reenable()
+                case .keyDown:
+                    if gate.takes(type, event) { return nil }
+                    gate.keyDown(event)
+                case .keyUp:
+                    if gate.takes(type, event) { return nil }
+                default:
+                    break
                 }
             }
             return Unmanaged.passUnretained(event)

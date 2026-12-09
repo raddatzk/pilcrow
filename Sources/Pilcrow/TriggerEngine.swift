@@ -19,11 +19,17 @@ final class TriggerEngine {
     var isEnabled = true { didSet { updateGate() } }
     var detector = BlockTriggerDetector()
     var inlineDetector = InlineTriggerDetector()
+    /// Slash command for templates.
+    var templatesEnabled = true { didSet { if !templatesEnabled { closePicker() } } }
+    let templates = TemplateLibrary()
 
     private var observer: NotesObserver?
     private var menu: NotesMenu?
     private var notesPID: pid_t?
     private let gate = KeystrokeGate()
+    private let picker = TemplatePicker()
+    /// The note and location of the `/` while the picker is open.
+    private var pickerAnchor: (area: NoteTextArea, slash: Int)?
     private var baseline: Baseline?
     /// Start of typing that completed a trigger which could not be converted yet.
     private var deferredFrom: Int?
@@ -46,6 +52,7 @@ final class TriggerEngine {
 
     func start() {
         guard workspaceTokens.isEmpty else { return }
+        gate.onPickerKey = { [weak self] key, code in self?.pickerKey(key, code: code) }
         AXElement.setGlobalMessagingTimeout(0.5)
         let center = NSWorkspace.shared.notificationCenter
         let activation = center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
@@ -73,6 +80,7 @@ final class TriggerEngine {
     /// The gate only runs while Notes is frontmost and conversions are on.
     private func updateGate() {
         let active = isEnabled && observer != nil && NotesApp.isFrontmost
+        if !active { closePicker() }
         gate.setActive(active)
         if active { gate.setTracking(baseline != nil) }
     }
@@ -107,6 +115,7 @@ final class TriggerEngine {
         menu = nil
         notesPID = nil
         baseline = nil
+        closePicker()
         updateGate()
     }
 
@@ -115,6 +124,12 @@ final class TriggerEngine {
     private func handle(_ event: NotesObserver.Event) {
         switch event {
         case .focusChanged(let element):
+            // Notes also reports focus changes for the same text view (e.g. when a window
+            // appears in front of it); only a different element closes the picker.
+            if pickerAnchor?.area != NoteTextArea(element) {
+                log.debug("picker: focus moved")
+                closePicker()
+            }
             guard let area = NoteTextArea(element) else {
                 gate.setTracking(false)
                 return
@@ -158,6 +173,8 @@ final class TriggerEngine {
         let previous = baseline
         baseline = current
         guard let previous, previous.length != current.length || previous.selection != current.selection else { return }
+        gate.setTracking(isEnabled)
+        if pickerAnchor != nil { updatePicker(area: area, selection: current.selection) }
         // Keys the gate saw going to Notes allow a larger coalesced insertion.
         let typed = previous.area == area
             ? typedLength(from: previous, to: current, limit: max(Self.maxCoalescedInsert, gate.inFlight))
@@ -171,6 +188,7 @@ final class TriggerEngine {
         }
 
         let caret = current.selection.location
+        if templatesEnabled, pickerAnchor == nil { openPickerIfSlash(in: area, caret: caret, typed: typed) }
         // A trigger found earlier but not converted (keys were in flight) is still in range.
         let insertStart = min(deferredFrom ?? caret, caret - typed)
         deferredFrom = nil
@@ -396,6 +414,130 @@ final class TriggerEngine {
             usleep(300)
         }
         return true
+    }
+
+    // MARK: Template picker
+
+    /// Opens the picker if the user just typed a `/` that starts a slash command.
+    private func openPickerIfSlash(in area: NoteTextArea, caret: Int, typed: Int) {
+        let start = max(0, caret - SlashCommand.maxQueryLength - 2)
+        guard let text = try? area.string(in: NSRange(location: start, length: caret - start)),
+              let slash = SlashCommand.detect(TypingContext(textBeforeCaret: text, start: start), insertedLength: typed)
+        else { return }
+        pickerAnchor = (area, slash)
+        updatePicker(area: area, selection: NSRange(location: caret, length: 0))
+    }
+
+    /// Follows the query typed after the `/`; closes the picker when the caret leaves the
+    /// query, the query becomes invalid (space, line break) or nothing matches.
+    private func updatePicker(area: NoteTextArea, selection: NSRange) {
+        guard let anchor = pickerAnchor, anchor.area == area, selection.length == 0,
+              selection.location > anchor.slash,
+              let text = try? area.string(in: NSRange(location: anchor.slash, length: selection.location - anchor.slash)),
+              text.hasPrefix("/"),
+              let query = SlashCommand.query(fromTextAfterSlash: String(text.dropFirst()))
+        else {
+            log.debug("picker: query invalid (sel \(selection.location, privacy: .public),\(selection.length, privacy: .public) slash \(self.pickerAnchor?.slash ?? -1, privacy: .public))")
+            return closePicker()
+        }
+        let names = Array(TemplateMatcher.rank(templates.templates().map(\.name), query: query).prefix(8))
+        guard !names.isEmpty, let rect = area.bounds(for: NSRange(location: anchor.slash, length: 1)) else {
+            log.debug("picker: no match or no bounds")
+            return closePicker()
+        }
+        picker.show(names: names, below: rect)
+        gate.setIntercepting(true)
+        log.debug("picker shows \(names.count, privacy: .public) templates")
+    }
+
+    private func closePicker() {
+        guard pickerAnchor != nil || picker.isVisible else { return }
+        log.debug("picker closed")
+        pickerAnchor = nil
+        picker.hide()
+        gate.setIntercepting(false)
+    }
+
+    /// A key the gate took while the picker was visible.
+    private func pickerKey(_ key: KeystrokeGate.PickerKey, code: CGKeyCode) {
+        log.debug("picker key \(String(describing: key), privacy: .public), open: \(self.pickerAnchor != nil, privacy: .public)")
+        guard pickerAnchor != nil else {
+            // The picker closed while the key was on its way: give it to Notes after all.
+            if let pid = notesPID { Keystroke.post(code, to: pid) }
+            return
+        }
+        switch key {
+        case .up: picker.model.move(-1)
+        case .down: picker.model.move(1)
+        case .cancel: closePicker()
+        case .accept: insertSelectedTemplate()
+        }
+    }
+
+    /// Replaces `/query` with the selected template, through Notes' "Paste as Markdown".
+    ///
+    /// 1. Render placeholders; `{{cursor}}` becomes a private-use marker character.
+    /// 2. Select `/query`.
+    /// 3. Put the Markdown on the pasteboard (saving everything on it first, see
+    ///    `PasteboardSwap`), press Edit › Paste as Markdown, which replaces the selection,
+    ///    wait until the text changed (~10 ms), restore the pasteboard.
+    /// 4. Find the marker in the inserted text, delete it and leave the caret there.
+    /// Keys typed meanwhile are held by the gate.
+    private func insertSelectedTemplate() {
+        guard let anchor = pickerAnchor, let name = picker.model.selectedName, let menu else { return }
+        closePicker()
+        guard let template = templates.templates().first(where: { $0.name == name }),
+              let source = templates.content(of: template) else { return }
+        guard menu.isEnabled(.pasteAsMarkdown) else {
+            log.error("template: Paste as Markdown not available")
+            return
+        }
+        let markdown = TemplateRenderer(clipboard: NSPasteboard.general.string(forType: .string)).render(source)
+        guard !markdown.isEmpty else { return }
+        let started = ContinuousClock.now
+        let area = anchor.area
+
+        _ = gate.beginConverting(force: true)
+        defer {
+            gate.endConverting()
+            baseline = read(area)
+        }
+        do {
+            let live = try area.selectedRange()
+            guard live.length == 0, live.location > anchor.slash else { return }
+            let range = NSRange(location: anchor.slash, length: live.location - anchor.slash)
+            let typed = try area.string(in: range)
+            guard typed.hasPrefix("/"), SlashCommand.query(fromTextAfterSlash: String(typed.dropFirst())) != nil else { return }
+            // Paste over the selected `/query`: replacing and inserting are one undo step.
+            try area.setSelectedRange(range)
+            let before = try area.characterCount() - range.length
+            let landed = try PasteboardSwap.withMarkdown(markdown) {
+                try menu.press(.pasteAsMarkdown)
+                return waitUntil(timeout: .milliseconds(500)) {
+                    ((try? area.selectedRange())?.length ?? 1) == 0
+                        && ((try? area.characterCount()) ?? 0) != before + range.length
+                }
+            }
+            guard landed else {
+                try? area.setSelectedRange(NSRange(location: live.location, length: 0))
+                log.error("template: paste did not land")
+                return
+            }
+
+            let marker = String(TemplateRenderer.cursorMarker)
+            if markdown.contains(marker) {
+                let inserted = NSRange(location: anchor.slash, length: max(0, try area.characterCount() - before))
+                let text = try area.string(in: inserted) as NSString
+                let found = text.range(of: marker)
+                if found.location != NSNotFound {
+                    try area.setSelectedRange(NSRange(location: anchor.slash + found.location, length: found.length))
+                    try area.replaceSelection(with: "")
+                }
+            }
+            log.debug("template inserted in \(ContinuousClock.now - started, privacy: .public)")
+        } catch {
+            log.error("template failed: \(String(describing: error), privacy: .public)")
+        }
     }
 
     /// Deletes `range` if it still contains `expected`, keeping the user's caret/selection
