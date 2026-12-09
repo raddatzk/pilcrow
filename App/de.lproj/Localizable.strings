@@ -1,0 +1,39 @@
+/* Menu */
+"Enabled" = "Aktiv";
+"Block triggers" = "Absatz-Trigger";
+"Inline triggers" = "Text-Trigger";
+"Templates" = "Vorlagen";
+"/  Insert Template" = "/  Vorlage einfügen";
+"Open Templates Folder…" = "Vorlagenordner öffnen …";
+"Device Control: allowed" = "Gerätesteuerung: erlaubt";
+"Allow Device Control…" = "Gerätesteuerung erlauben …";
+"Launch at Login" = "Bei der Anmeldung öffnen";
+"Welcome & Cheat Sheet…" = "Willkommen & Übersicht …";
+"Quit pilcrow" = "pilcrow beenden";
+
+/* Formats (as named in the German Notes menus) */
+"Heading" = "Überschrift";
+"Subheading" = "Unterüberschrift";
+"Block Quote" = "Zitatblock";
+"Checklist" = "Checkliste";
+"Monostyled" = "Feste Breite";
+"Divider" = "Trennlinie";
+"Bold" = "Fett";
+"Italic" = "Kursiv";
+"Strikethrough" = "Durchgestrichen";
+"Insert a template" = "Vorlage einfügen";
+
+/* Welcome window */
+"Welcome to pilcrow" = "Willkommen bei pilcrow";
+"Type Markdown in Apple Notes and it turns into Notes formatting as you type." = "Tippe Markdown in Apple Notizen – pilcrow macht beim Tippen Notizen-Formatierung daraus.";
+"Device Control is allowed" = "Gerätesteuerung ist erlaubt";
+"Device Control is needed" = "Gerätesteuerung wird benötigt";
+"pilcrow reads the text around the cursor in Notes and uses Notes' own Format menu, through macOS Accessibility. Allow pilcrow under System Settings › Privacy & Security › Device Control and Data Access." = "pilcrow liest über die Bedienungshilfen von macOS den Text um den Cursor in Notizen und nutzt das Format-Menü von Notizen. Erlaube pilcrow unter Systemeinstellungen › Datenschutz & Sicherheit › Gerätesteuerung und Datenzugriff.";
+"pilcrow never reads or changes the Notes database, sends nothing over the network and does not log note content." = "pilcrow liest und ändert nie die Notizen-Datenbank, sendet nichts über das Netzwerk und protokolliert keine Notizinhalte.";
+"Open System Settings…" = "Systemeinstellungen öffnen …";
+"At the start of a paragraph" = "Am Absatzanfang";
+"Anywhere" = "Überall";
+"Done" = "Fertig";
+
+/* Template picker */
+"↩ insert   esc close" = "↩ einfügen   esc schließen";

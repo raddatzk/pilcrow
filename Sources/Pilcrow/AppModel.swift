@@ -40,9 +40,13 @@ final class AppModel {
         }
     }
 
+    /// Mirrors the system's login item state; refreshed when the menu opens.
+    private(set) var launchAtLogin = LoginItem.isEnabled
+
     @ObservationIgnored let permissions: PermissionMonitor
     @ObservationIgnored private let engine = TriggerEngine()
     @ObservationIgnored private let defaults = UserDefaults.standard
+    @ObservationIgnored private let onboarding = OnboardingWindow()
     @ObservationIgnored private let log = Logger(subsystem: Log.subsystem, category: "app")
 
     private enum Keys {
@@ -50,6 +54,7 @@ final class AppModel {
         static let disabledBlockTriggers = "disabledBlockTriggers"
         static let disabledInlineTriggers = "disabledInlineTriggers"
         static let templatesEnabled = "templatesEnabled"
+        static let onboardingShown = "onboardingShown"
     }
 
     init() {
@@ -70,11 +75,12 @@ final class AppModel {
         engine.templatesEnabled = templatesEnabled
         startEngine = { [engine] trusted in trusted ? engine.start() : engine.stop() }
 
-        if permissions.isTrusted {
-            engine.start()
-        } else {
-            log.info("not trusted yet, prompting")
-            Permissions.requestTrust()
+        if permissions.isTrusted { engine.start() }
+
+        // First launch, or the permission is missing: explain before macOS asks.
+        if !permissions.isTrusted || !defaults.bool(forKey: Keys.onboardingShown) {
+            defaults.set(true, forKey: Keys.onboardingShown)
+            Task { @MainActor [weak self] in self?.showWelcome() }
         }
     }
 
@@ -90,9 +96,30 @@ final class AppModel {
         if on { enabledInlineTriggers.insert(trigger) } else { enabledInlineTriggers.remove(trigger) }
     }
 
+    func setLaunchAtLogin(_ on: Bool) {
+        LoginItem.setEnabled(on)
+        launchAtLogin = LoginItem.isEnabled
+    }
+
+    func refreshSystemState() {
+        launchAtLogin = LoginItem.isEnabled
+        permissions.refresh()
+    }
+
+    var version: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(short) (\(build))"
+    }
+
     func openTemplatesFolder() {
         engine.templates.ensureFolder()
         NSWorkspace.shared.open(engine.templates.folder)
+    }
+
+    func showWelcome() {
+        onboarding.show(model: self)
     }
 
     func requestPermission() {

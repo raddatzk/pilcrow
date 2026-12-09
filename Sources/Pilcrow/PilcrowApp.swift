@@ -10,18 +10,19 @@ struct PilcrowApp: App {
             MenuContent(model: model)
         } label: {
             Image(systemName: "paragraphsign")
+                .accessibilityLabel("pilcrow")
         }
         .menuBarExtraStyle(.menu)
     }
 }
 
-/// Menu: global switch, block and inline triggers, templates, permission status, quit.
-/// Onboarding, settings window and login item follow in a later phase.
+/// The menu bar menu: global switch, triggers, templates, permission, login item, quit.
 struct MenuContent: View {
     @Bindable var model: AppModel
 
     var body: some View {
         Toggle("Enabled", isOn: $model.isEnabled)
+            .keyboardShortcut("e")
 
         Divider()
 
@@ -46,7 +47,7 @@ struct MenuContent: View {
         }
 
         Section("Templates") {
-            Toggle("/  Insert template", isOn: $model.templatesEnabled)
+            Toggle("/  Insert Template", isOn: $model.templatesEnabled)
                 .disabled(!model.isEnabled)
             Button("Open Templates Folder…") { model.openTemplatesFolder() }
         }
@@ -58,23 +59,30 @@ struct MenuContent: View {
         } else {
             Button("Allow Device Control…") { model.requestPermission() }
         }
+        Toggle("Launch at Login", isOn: Binding(
+            get: { model.launchAtLogin },
+            set: { model.setLaunchAtLogin($0) }
+        ))
+        Button("Welcome & Cheat Sheet…") { model.showWelcome() }
 
         Divider()
 
+        Text(verbatim: "pilcrow \(model.version)")
         Button("Quit pilcrow") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")
+            .onAppear { model.refreshSystemState() }
     }
 }
 
 extension BlockTrigger {
     var menuTitle: String {
         switch self {
-        case .heading: "#  Heading"
-        case .subheading: "## / ###  Subheading"
-        case .blockQuote: ">  Block Quote"
-        case .checklist: "[ ]  Checklist"
-        case .codeBlock: "```  Monostyled"
-        case .divider: "---  Divider"
+        case .heading: "#  " + String(localized: "Heading")
+        case .subheading: "## / ###  " + String(localized: "Subheading")
+        case .blockQuote: ">  " + String(localized: "Block Quote")
+        case .checklist: "[ ]  " + String(localized: "Checklist")
+        case .codeBlock: "```  " + String(localized: "Monostyled")
+        case .divider: "---  " + String(localized: "Divider")
         }
     }
 }
@@ -82,9 +90,9 @@ extension BlockTrigger {
 extension InlineTrigger {
     var menuTitle: String {
         switch self {
-        case .bold: "**text**  Bold"
-        case .italic: "*text*  Italic"
-        case .strikethrough: "~~text~~  Strikethrough"
+        case .bold: "**text**  " + String(localized: "Bold")
+        case .italic: "*text*  " + String(localized: "Italic")
+        case .strikethrough: "~~text~~  " + String(localized: "Strikethrough")
         }
     }
 }
