@@ -3,23 +3,30 @@ import MarkdownTriggerCore
 import NotesAX
 import os
 
-/// Watches Notes and turns block triggers into Notes formatting.
+/// Watches Notes and turns block and inline triggers into Notes formatting.
 ///
 /// Flow per keystroke (all on the main thread):
 /// 1. `NotesObserver` reports a text change in some element (3–6 times per keystroke).
 /// 2. Only a note body in the frontmost Notes counts. Its character count and selection are
 ///    compared with the previous state to decide whether the user just *typed* at the caret
 ///    (see `typedLength`).
-/// 3. Up to `BlockTriggerDetector.lookbehind` characters before the caret go to the detector.
-/// 4. The action is applied through Notes' menu items (see `apply`).
+/// 3. Up to `InlineTriggerDetector.lookbehind` characters before the caret go to the block
+///    detector, then to the inline detector.
+/// 4. The action is applied through Notes' menu items (see `apply`). Meanwhile
+///    `KeystrokeGate` holds back further keystrokes.
 @MainActor
 final class TriggerEngine {
-    var isEnabled = true
+    var isEnabled = true { didSet { updateGate() } }
     var detector = BlockTriggerDetector()
+    var inlineDetector = InlineTriggerDetector()
 
     private var observer: NotesObserver?
     private var menu: NotesMenu?
+    private var notesPID: pid_t?
+    private let gate = KeystrokeGate()
     private var baseline: Baseline?
+    /// Start of typing that completed a trigger which could not be converted yet.
+    private var deferredFrom: Int?
     private var workspaceTokens: [NSObjectProtocol] = []
     private let log = Logger(subsystem: Log.subsystem, category: "engine")
 
@@ -41,6 +48,10 @@ final class TriggerEngine {
         guard workspaceTokens.isEmpty else { return }
         AXElement.setGlobalMessagingTimeout(0.5)
         let center = NSWorkspace.shared.notificationCenter
+        let activation = center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateGate() }
+        }
+        workspaceTokens.append(activation)
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
@@ -56,6 +67,14 @@ final class TriggerEngine {
         workspaceTokens.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         workspaceTokens = []
         detach()
+        gate.remove()
+    }
+
+    /// The gate only runs while Notes is frontmost and conversions are on.
+    private func updateGate() {
+        let active = isEnabled && observer != nil && NotesApp.isFrontmost
+        gate.setActive(active)
+        if active { gate.setTracking(baseline != nil) }
     }
 
     /// (Re)connects to the running Notes process, or disconnects if there is none.
@@ -69,6 +88,7 @@ final class TriggerEngine {
         do {
             observer = try NotesObserver(pid: pid) { [weak self] event in self?.handle(event) }
             menu = NotesMenu(app: .application(pid: pid))
+            notesPID = pid
             log.info("attached to Notes pid \(pid, privacy: .public)")
             // Give a freshly launched Notes a moment to build its menus, then cache them.
             Task { [weak self] in
@@ -78,13 +98,16 @@ final class TriggerEngine {
         } catch {
             log.error("cannot observe Notes: \(String(describing: error), privacy: .public)")
         }
+        updateGate()
     }
 
     private func detach() {
         observer?.invalidate()
         observer = nil
         menu = nil
+        notesPID = nil
         baseline = nil
+        updateGate()
     }
 
     // MARK: Events
@@ -92,8 +115,12 @@ final class TriggerEngine {
     private func handle(_ event: NotesObserver.Event) {
         switch event {
         case .focusChanged(let element):
-            guard let area = NoteTextArea(element) else { return }
+            guard let area = NoteTextArea(element) else {
+                gate.setTracking(false)
+                return
+            }
             baseline = read(area)
+            gate.setTracking(isEnabled && baseline != nil)
             // A note body has focus, so Notes' menus are populated: build the menu cache
             // before the first trigger needs it.
             menu?.warmUp()
@@ -104,7 +131,16 @@ final class TriggerEngine {
     }
 
     private func read(_ area: NoteTextArea, previous: Baseline? = nil) -> Baseline? {
-        guard let length = try? area.characterCount(), let selection = try? area.selectedRange() else { return nil }
+        // Length and selection are two AX calls, and Notes may handle a keystroke between
+        // them. Read until the length is the same before and after the selection.
+        var snapshot: (length: Int, selection: NSRange)?
+        for _ in 0..<4 {
+            guard let length = try? area.characterCount(), let selection = try? area.selectedRange(),
+                  let check = try? area.characterCount() else { return nil }
+            snapshot = (length, selection)
+            if check == length { break }
+        }
+        guard let (length, selection) = snapshot else { return nil }
         // Most notifications repeat the state we already have: skip the extra read.
         if let previous, previous.area == area, previous.length == length, previous.selection == selection {
             return previous
@@ -121,27 +157,87 @@ final class TriggerEngine {
         guard let current = read(area, previous: baseline) else { return }
         let previous = baseline
         baseline = current
-        guard isEnabled, NotesApp.isFrontmost, let previous, previous.area == area,
-              let typed = typedLength(from: previous, to: current),
-              (area.markedRange()?.length ?? 0) == 0
-        else { return }
+        guard let previous, previous.length != current.length || previous.selection != current.selection else { return }
+        // Keys the gate saw going to Notes allow a larger coalesced insertion.
+        let typed = previous.area == area
+            ? typedLength(from: previous, to: current, limit: max(Self.maxCoalescedInsert, gate.inFlight))
+            : nil
+        // Typing at the caret consumes keys in flight; anything else (deletion, paste, caret
+        // movement) resynchronises the count.
+        gate.handled(typed: typed)
+        guard isEnabled, NotesApp.isFrontmost, let typed, (area.markedRange()?.length ?? 0) == 0 else {
+            deferredFrom = nil
+            return
+        }
 
         let caret = current.selection.location
-        let start = max(0, caret - BlockTriggerDetector.lookbehind)
-        guard let text = try? area.string(in: NSRange(location: start, length: caret - start)),
-              let action = detector.detect(BlockContext(textBeforeCaret: text, start: start), insertedLength: typed)
-        else { return }
+        // A trigger found earlier but not converted (keys were in flight) is still in range.
+        let insertStart = min(deferredFrom ?? caret, caret - typed)
+        deferredFrom = nil
+        convertIfTriggered(in: area, caret: caret, insertStart: insertStart)
+    }
 
+    /// Runs the detectors on the text typed between `insertStart` and `caret` and converts.
+    /// If keys are on their way to Notes, the conversion is deferred (see `KeystrokeGate`):
+    /// the next change, or a retry shortly after, picks it up again.
+    private func convertIfTriggered(in area: NoteTextArea, caret: Int, insertStart: Int, depth: Int = 0) {
+        let start = max(0, caret - max(BlockTriggerDetector.lookbehind, InlineTriggerDetector.lookbehind))
+        guard let text = try? area.string(in: NSRange(location: start, length: caret - start)) else { return }
+        let context = TypingContext(textBeforeCaret: text, start: start)
+        let inserted = min(caret - max(insertStart, start), text.utf16Length)
         let units = Array(text.utf16)
-        let offset = action.deleteRange.location - start
-        let expected = String(decoding: units[offset..<(offset + action.deleteRange.length)], as: UTF16.self)
-        apply(action, expected: expected, in: area)
+        func substring(_ r: MarkdownTriggerCore.TextRange) -> String {
+            String(decoding: units[(r.location - start)..<(r.upperBound - start)], as: UTF16.self)
+        }
+
+        let block = detector.detect(context, insertedLength: inserted)
+        let inline = block == nil ? inlineDetector.detect(context, insertedLength: inserted) : nil
+        guard block != nil || inline != nil else { return }
+
+        // Keys already on their way to Notes would land in the middle of the edits.
+        guard gate.beginConverting() else {
+            deferredFrom = insertStart
+            scheduleRetry()
+            return
+        }
+        do {
+            defer { gate.endConverting() }
+            if let block {
+                apply(block, expected: substring(block.deleteRange), in: area)
+            } else if let inline {
+                apply(inline, expected: substring(inline.fullRange), in: area)
+            }
+        }
         baseline = read(area)
+        // Deferred typing can hold more than one trigger: the one nearest the caret went
+        // first (so earlier offsets stay valid); look again for the rest.
+        if depth < 8, let now = baseline, now.selection.length == 0, now.selection.location > insertStart {
+            convertIfTriggered(in: area, caret: now.selection.location, insertStart: insertStart, depth: depth + 1)
+        }
+    }
+
+    private var retryScheduled = false
+
+    /// Retries a deferred conversion once typing pauses (no new change arrives meanwhile).
+    private func scheduleRetry() {
+        guard !retryScheduled else { return }
+        retryScheduled = true
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(20))
+            guard let self else { return }
+            self.retryScheduled = false
+            guard let from = self.deferredFrom, let base = self.baseline, self.isEnabled, NotesApp.isFrontmost,
+                  let now = self.read(base.area, previous: base) else { return }
+            // A newer change is on its way through the observer; it will retry itself.
+            guard now.length == base.length, now.selection == base.selection, now.selection.length == 0 else { return }
+            self.deferredFrom = nil
+            self.convertIfTriggered(in: base.area, caret: base.selection.location, insertStart: from)
+        }
     }
 
     /// How many characters the user just typed at the caret, or `nil` if the change was
     /// something else (paste, undo/redo, deletion, caret movement, change elsewhere).
-    private func typedLength(from previous: Baseline, to current: Baseline) -> Int? {
+    private func typedLength(from previous: Baseline, to current: Baseline, limit: Int) -> Int? {
         guard previous.selection.length == 0, current.selection.length == 0 else {
             // Undo/redo leave the restored text selected: never a trigger.
             return nil
@@ -149,7 +245,7 @@ final class TriggerEngine {
         let delta = current.length - previous.length
         guard current.selection.location == previous.selection.location + delta else { return nil }
 
-        if (1...Self.maxCoalescedInsert).contains(delta) {
+        if (1...limit).contains(delta) {
             // Typing; several characters if Notes coalesced fast keystrokes into one change.
             return delta
         }
@@ -220,6 +316,86 @@ final class TriggerEngine {
             log.error("\(trigger, privacy: .public) failed: \(String(describing: error), privacy: .public)")
             if case NotesAXError.invalidElement = error { attach() }
         }
+    }
+
+    /// Converts `**text**` & co.: deletes both delimiters, formats the content through Notes'
+    /// menu and puts the caret back where the user is typing.
+    ///
+    /// Order of events (Notes runs menu presses asynchronously, but before events posted to
+    /// it afterwards, see `Keystroke`):
+    /// 1. AX: delete the closing, then the opening delimiter; select the content.
+    /// 2. Press Bold/Italic/Strikethrough, unless the content already has that format (e.g.
+    ///    `**x**` in a heading: pressing would make it *not* bold).
+    /// 3. Post → to Notes: collapses the selection at the end of the content once the press
+    ///    has run. Wait until AX reports the collapsed selection.
+    /// 4. If the user typed nothing after the closing delimiter, the caret is right after the
+    ///    formatted content and Notes would continue in bold/italic: post ⌘B/⌘I to switch the
+    ///    typing style back. Otherwise restore the caret behind the typed characters.
+    ///    (Strikethrough always has a following character, see `InlineTrigger`.)
+    ///
+    /// One ⌘Z restores the typed Markdown. `expected` is the text in `action.fullRange` as
+    /// read when the trigger was detected.
+    private func apply(_ action: InlineAction, expected: String, in area: NoteTextArea) {
+        guard let menu, let pid = notesPID else { return }
+        let started = ContinuousClock.now
+        let trigger = action.trigger.rawValue
+        let (command, format, resetKey): (NotesCommand, CharacterFormats, Character?) = switch action.style {
+        case .bold: (.bold, .bold, "b")
+        case .italic: (.italic, .italic, "i")
+        case .strikethrough: (.strikethrough, .strikethrough, nil)
+        }
+        guard menu.isEnabled(command) else {
+            log.error("\(trigger, privacy: .public): menu item \(command.rawValue, privacy: .public) not available")
+            return
+        }
+        let opening = NSRange(location: action.opening.location, length: action.opening.length)
+        let closing = NSRange(location: action.closing.location, length: action.closing.length)
+        let content = NSRange(location: action.contentAfterDeletion.location, length: action.contentAfterDeletion.length)
+        let full = NSRange(location: action.fullRange.location, length: action.fullRange.length)
+
+        do {
+            let live = try area.selectedRange()
+            guard live.length == 0, live.location >= closing.upperBound,
+                  try area.string(in: full) == expected else {
+                log.error("\(trigger, privacy: .public): text changed meanwhile, not converting")
+                return
+            }
+            try area.setSelectedRange(closing)
+            try area.replaceSelection(with: "")
+            try area.setSelectedRange(opening)
+            try area.replaceSelection(with: "")
+            try area.setSelectedRange(content)
+
+            let alreadyFormatted = area.characterFormats(in: content)?.contains(format) ?? false
+            if !alreadyFormatted { try menu.press(command) }
+
+            Keystroke.post(Keystroke.rightArrow, to: pid)
+            if !waitUntil({ (try? area.selectedRange())?.length == 0 }) {
+                log.error("\(trigger, privacy: .public): selection did not collapse")
+            }
+
+            let caret = live.location - closing.length - opening.length
+            if caret != content.upperBound {
+                try area.setSelectedRange(NSRange(location: caret, length: 0))
+            } else if !alreadyFormatted, let resetKey, let code = Keystroke.keyCode(for: resetKey) {
+                Keystroke.post(code, flags: .maskCommand, to: pid)
+            }
+            log.debug("\(trigger, privacy: .public) applied in \(ContinuousClock.now - started, privacy: .public)\(alreadyFormatted ? " (already formatted, delimiters removed)" : "", privacy: .public)")
+        } catch {
+            log.error("\(trigger, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+            if case NotesAXError.invalidElement = error { attach() }
+        }
+    }
+
+    /// Polls `condition` for up to `timeout` (the main thread blocks; the keystroke gate holds
+    /// the user's keys meanwhile).
+    private func waitUntil(timeout: Duration = .milliseconds(300), _ condition: () -> Bool) -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while !condition() {
+            if ContinuousClock.now >= deadline { return false }
+            usleep(300)
+        }
+        return true
     }
 
     /// Deletes `range` if it still contains `expected`, keeping the user's caret/selection

@@ -23,6 +23,14 @@ final class AppModel {
         }
     }
 
+    private(set) var enabledInlineTriggers: Set<InlineTrigger> {
+        didSet {
+            let disabled = InlineTrigger.allCases.filter { !enabledInlineTriggers.contains($0) }.map(\.rawValue)
+            defaults.set(disabled, forKey: Keys.disabledInlineTriggers)
+            engine.inlineDetector.enabled = enabledInlineTriggers
+        }
+    }
+
     @ObservationIgnored let permissions: PermissionMonitor
     @ObservationIgnored private let engine = TriggerEngine()
     @ObservationIgnored private let defaults = UserDefaults.standard
@@ -31,6 +39,7 @@ final class AppModel {
     private enum Keys {
         static let enabled = "enabled"
         static let disabledBlockTriggers = "disabledBlockTriggers"
+        static let disabledInlineTriggers = "disabledInlineTriggers"
     }
 
     init() {
@@ -38,12 +47,15 @@ final class AppModel {
         isEnabled = defaults.bool(forKey: Keys.enabled)
         let disabled = Set((defaults.stringArray(forKey: Keys.disabledBlockTriggers) ?? []).compactMap(BlockTrigger.init(rawValue:)))
         enabledBlockTriggers = Set(BlockTrigger.allCases).subtracting(disabled)
+        let disabledInline = Set((defaults.stringArray(forKey: Keys.disabledInlineTriggers) ?? []).compactMap(InlineTrigger.init(rawValue:)))
+        enabledInlineTriggers = Set(InlineTrigger.allCases).subtracting(disabledInline)
 
         var startEngine: (@MainActor (Bool) -> Void)?
         permissions = PermissionMonitor { trusted in startEngine?(trusted) }
 
         engine.isEnabled = isEnabled
         engine.detector.enabled = enabledBlockTriggers
+        engine.inlineDetector.enabled = enabledInlineTriggers
         startEngine = { [engine] trusted in trusted ? engine.start() : engine.stop() }
 
         if permissions.isTrusted {
@@ -58,6 +70,12 @@ final class AppModel {
 
     func setEnabled(_ trigger: BlockTrigger, _ on: Bool) {
         if on { enabledBlockTriggers.insert(trigger) } else { enabledBlockTriggers.remove(trigger) }
+    }
+
+    func isEnabled(_ trigger: InlineTrigger) -> Bool { enabledInlineTriggers.contains(trigger) }
+
+    func setEnabled(_ trigger: InlineTrigger, _ on: Bool) {
+        if on { enabledInlineTriggers.insert(trigger) } else { enabledInlineTriggers.remove(trigger) }
     }
 
     func requestPermission() {

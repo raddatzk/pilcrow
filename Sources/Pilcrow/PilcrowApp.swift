@@ -15,7 +15,7 @@ struct PilcrowApp: App {
     }
 }
 
-/// Phase 2 menu: global switch, block triggers, permission status, quit.
+/// Menu: global switch, block and inline triggers, permission status, quit.
 /// Onboarding, settings window and login item follow in a later phase.
 struct MenuContent: View {
     @Bindable var model: AppModel
@@ -27,6 +27,16 @@ struct MenuContent: View {
 
         Section("Block triggers") {
             ForEach(BlockTrigger.allCases, id: \.self) { trigger in
+                Toggle(trigger.menuTitle, isOn: Binding(
+                    get: { model.isEnabled(trigger) },
+                    set: { model.setEnabled(trigger, $0) }
+                ))
+                .disabled(!model.isEnabled)
+            }
+        }
+
+        Section("Inline triggers") {
+            ForEach(InlineTrigger.allCases, id: \.self) { trigger in
                 Toggle(trigger.menuTitle, isOn: Binding(
                     get: { model.isEnabled(trigger) },
                     set: { model.setEnabled(trigger, $0) }
@@ -59,6 +69,16 @@ extension BlockTrigger {
         case .checklist: "[ ]  Checklist"
         case .codeBlock: "```  Monostyled"
         case .divider: "---  Divider"
+        }
+    }
+}
+
+extension InlineTrigger {
+    var menuTitle: String {
+        switch self {
+        case .bold: "**text**  Bold"
+        case .italic: "*text*  Italic"
+        case .strikethrough: "~~text~~  Strikethrough"
         }
     }
 }
