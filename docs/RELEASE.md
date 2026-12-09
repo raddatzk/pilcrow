@@ -53,9 +53,10 @@ concerned:
 
 `raddatzk/homebrew-tap` already exists. The cask is written to `Casks/pilcrow.rb`.
 
-### 3. Local releases (optional)
+### 3. Local releases (not used)
 
-Store the notary credentials once as a keychain profile:
+Releases are cut only by CI. The script can also run locally, for debugging the pipeline;
+it then needs the notary credentials as a keychain profile:
 
 ```bash
 xcrun notarytool store-credentials pilcrow-notary \
@@ -73,7 +74,7 @@ scripts/release-app.sh v0.1.0 ../homebrew-tap   # test, build, notarize, staple,
 
 ### 4. CI secrets
 
-CI is the normal path. The workflow runs in the `release` GitHub Environment:
+The workflow runs in the `release` GitHub Environment:
 
 1. Add the secrets below to that environment (repo → Settings → Environments → `release`).
    They are the same values as for shareparty and sshvault, minus the provisioning
