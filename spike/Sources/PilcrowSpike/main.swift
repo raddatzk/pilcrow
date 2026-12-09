@@ -629,6 +629,54 @@ enum Spike {
         out("pasteboard restored: \(backup.count) item(s), types/item=\(backup.map(\.count)), changeCount \(changeBefore)→\(pb.changeCount)")
     }
 
+    /// Paste as Markdown with timing: waits until the note's length changes and is stable,
+    /// then restores the pasteboard; reports caret, pasted length and where sentinels ended up.
+    static func pasteMarkdown2(file: String) {
+        guard let md = try? String(contentsOfFile: file, encoding: .utf8), let el = focused() else { out("! cannot read \(file)"); return }
+        let pb = NSPasteboard.general
+        let backup: [[(NSPasteboard.PasteboardType, Data)]] = (pb.pasteboardItems ?? []).map { item in
+            item.types.compactMap { t in item.data(forType: t).map { (t, $0) } }
+        }
+        let lenBefore = AX.int(el, kAXNumberOfCharactersAttribute) ?? 0
+        let selBefore = AX.range(AX.attr(el, kAXSelectedTextRangeAttribute))
+        let t0 = CACurrentMediaTime()
+        pb.clearContents()
+        let item = NSPasteboardItem()
+        item.setString(md, forType: .string)
+        item.setString(md, forType: NSPasteboard.PasteboardType("net.daringfireball.markdown"))
+        item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
+        pb.writeObjects([item])
+        var target: AXUIElement?
+        walkMenus { _, e in
+            if target == nil, let t = AX.string(e, kAXTitleAttribute), t == "Als Markdown einsetzen" || t == "Paste as Markdown" { target = e }
+        }
+        guard let target else { out("! not found"); return }
+        let t1 = CACurrentMediaTime()
+        _ = AX.press(target)
+        var len = lenBefore
+        while len == lenBefore && CACurrentMediaTime() - t1 < 1 { usleep(500); len = AX.int(el, kAXNumberOfCharactersAttribute) ?? 0 }
+        let t2 = CACurrentMediaTime()
+        // stable?
+        usleep(30000)
+        let lenLater = AX.int(el, kAXNumberOfCharactersAttribute) ?? 0
+        pb.clearContents()
+        let restored = backup.map { pairs -> NSPasteboardItem in
+            let it = NSPasteboardItem(); for (t, d) in pairs { it.setData(d, forType: t) }; return it
+        }
+        if !restored.isEmpty { pb.writeObjects(restored) }
+        let sel = AX.range(AX.attr(el, kAXSelectedTextRangeAttribute))
+        out(String(format: "menu lookup %.1f ms, paste landed after %.1f ms; len %d → %d (later %d); sel before %@ after %@",
+                   (t1 - t0) * 1000, (t2 - t1) * 1000, lenBefore, len, lenLater, "\(selBefore.map { "\($0.location),\($0.length)" } ?? "-")", "\(sel.map { "\($0.location),\($0.length)" } ?? "-")"))
+        if let start = selBefore?.location {
+            let pasted = (AX.param(el, kAXStringForRangeParameterizedAttribute, AX.rangeValue(start, lenLater - lenBefore)).1 as? String) ?? ""
+            for (name, sentinel) in [("U+E000", "\u{E000}"), ("U+2063", "\u{2063}"), ("literal", "{{cursor}}")] {
+                if let r = pasted.range(of: sentinel) { out("  sentinel \(name) at +\(pasted.utf16.distance(from: pasted.startIndex, to: r.lowerBound))") }
+                else { out("  sentinel \(name) missing") }
+            }
+            out("  pasted: \(pasted.replacingOccurrences(of: "\n", with: "⏎").unicodeScalars.map { $0.value > 0x7F && $0.value < 0x3000 || $0.value >= 0xE000 && $0.value < 0xF900 ? "<U+\(String($0.value, radix: 16, uppercase: true))>" : String($0) }.joined())")
+        }
+    }
+
     static func dumpLines(from: Int, count: Int) {
         guard let el = focused() else { return }
         for ln in from..<(from + count) {
@@ -855,6 +903,7 @@ enum Spike {
             case "read-mark": readMarkBeforeReset = a.first == "1"
             case "reset-key": resetViaKey = a.first == "1"; resetViaPid = a.count > 1 && a[1] == "pid"
             case "paste-md": pasteMarkdown(file: a[0])
+            case "paste-md2": pasteMarkdown2(file: a[0])
             case "lines": dumpLines(from: Int(a[0])!, count: Int(a[1])!)
             case "replace":
                 // replace <loc> <len> <text…>: try AXReplaceRangeWithText with a few parameter shapes.
