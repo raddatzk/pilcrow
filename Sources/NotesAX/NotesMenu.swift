@@ -119,8 +119,8 @@ public final class NotesMenu {
         (try? item(command))?.bool(kAXEnabledAttribute) ?? false
     }
 
-    /// Presses the item. The action runs asynchronously in Notes; callers that depend on its
-    /// effect must wait for it (see `NoteTextArea.styleSignature`).
+    /// Presses the item. The action runs asynchronously in Notes' main loop, before events
+    /// that are posted to Notes afterwards (see `Keystroke`).
     public func press(_ command: NotesCommand) throws {
         do {
             try item(command).perform(kAXPressAction)

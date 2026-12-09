@@ -52,17 +52,33 @@ public struct NoteTextArea: Sendable, Hashable {
         (try? element.value(kAXBoundsForRangeParameterizedAttribute, range: range)).flatMap(AXElement.decodeRect)
     }
 
-    /// A value that changes when the formatting of the characters in `range` changes
-    /// (paragraph style, font, list/checklist attributes), and only then: text typed elsewhere
-    /// does not affect it. For an empty range (e.g. an empty last paragraph) it falls back to
-    /// the caret frame at `range.location`, which follows the paragraph style's font and indent.
-    /// Used to confirm that an asynchronous menu action has landed.
-    public func formattingSignature(of range: NSRange) -> String {
-        if range.length > 0,
-           let a = try? element.value(kAXAttributedStringForRangeParameterizedAttribute, range: range) as? NSAttributedString {
-            return a.description
+    /// Character formats present on *every* character in `range`, or `nil` if Notes does not
+    /// report attributes for it (e.g. inside a block quote) or the range is empty.
+    ///
+    /// Bold is the emphasized/bold weight of the font (headings and subheadings count as
+    /// bold, as they are in Notes); italic is an italic font; strikethrough the
+    /// `AXStrikethrough` attribute.
+    public func characterFormats(in range: NSRange) -> CharacterFormats? {
+        guard range.length > 0,
+              let a = try? element.value(kAXAttributedStringForRangeParameterizedAttribute, range: range) as? NSAttributedString,
+              a.length > 0 else { return nil }
+        var common: CharacterFormats = [.bold, .italic, .strikethrough]
+        var sawFont = false
+        a.enumerateAttributes(in: NSRange(location: 0, length: a.length)) { attrs, _, _ in
+            var here: CharacterFormats = []
+            if let font = attrs[NSAttributedString.Key("AXFont")] as? [String: Any],
+               let name = font["AXFontName"] as? String {
+                sawFont = true
+                if ["Emphasized", "Bold", "Semibold", "Heavy", "Black"].contains(where: name.contains) { here.insert(.bold) }
+                if name.contains("Italic") || name.contains("Oblique") { here.insert(.italic) }
+            }
+            if (attrs[NSAttributedString.Key("AXStrikethrough")] as? Bool) == true
+                || (attrs[NSAttributedString.Key("AXStrikethrough")] as? NSNumber)?.boolValue == true {
+                here.insert(.strikethrough)
+            }
+            common.formIntersection(here)
         }
-        return bounds(for: NSRange(location: range.location, length: 0)).map { "caret \($0)" } ?? "-"
+        return sawFont ? common : nil
     }
 
     // MARK: Writing
@@ -75,4 +91,13 @@ public struct NoteTextArea: Sendable, Hashable {
     public func replaceSelection(with text: String) throws {
         try element.set(kAXSelectedTextAttribute, text as CFString)
     }
+}
+
+/// Character formats that inline triggers produce.
+public struct CharacterFormats: OptionSet, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let bold = CharacterFormats(rawValue: 1)
+    public static let italic = CharacterFormats(rawValue: 2)
+    public static let strikethrough = CharacterFormats(rawValue: 4)
 }
