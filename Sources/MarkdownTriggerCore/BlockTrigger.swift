@@ -41,31 +41,23 @@ public enum BlockStyle: String, CaseIterable, Sendable {
     case heading, subheading, blockQuote, checklist, monostyled, divider
 }
 
-/// What the caller has to do in the document.
+/// What the caller has to do in the document: delete `deleteRange`, then apply `style` to the
+/// paragraph at `deleteRange.location`.
+///
+/// Deleting first matters: when a paragraph contains nothing but the prefix, applying the
+/// style first and deleting afterwards leaves an empty paragraph, and Notes resets an empty
+/// paragraph to body text (measured on Notes 4.13). For Return triggers the deleted range
+/// includes the paragraph break, so the style lands on the paragraph after it.
 public struct BlockAction: Equatable, Sendable {
-    /// In which order deleting the Markdown characters and applying the style happen.
-    public enum Order: Equatable, Sendable {
-        /// Apply the style to the paragraph first, then delete `deleteRange`.
-        /// Used for Space triggers: the paragraph keeps its text, so the style change can be
-        /// verified before anything is deleted, and nothing is lost if it fails.
-        case styleThenDelete
-        /// Delete `deleteRange` first (it includes the paragraph break the user just typed),
-        /// then apply the style at `deleteRange.location`. Used for Return triggers, where
-        /// the style belongs to the paragraph that remains after the deletion.
-        case deleteThenStyle
-    }
-
     public var trigger: BlockTrigger
     /// Markdown characters to remove, absolute UTF-16 range in the document.
     public var deleteRange: TextRange
-    public var order: Order
 
     public var style: BlockStyle { trigger.style }
 
-    public init(trigger: BlockTrigger, deleteRange: TextRange, order: Order) {
+    public init(trigger: BlockTrigger, deleteRange: TextRange) {
         self.trigger = trigger
         self.deleteRange = deleteRange
-        self.order = order
     }
 }
 
@@ -98,6 +90,29 @@ public struct BlockTriggerDetector: Sendable {
 
     public init(enabled: Set<BlockTrigger> = Set(BlockTrigger.allCases)) {
         self.enabled = enabled
+    }
+
+    /// Like `detect(_:)`, but for the case where the last `insertedLength` UTF-16 units were
+    /// inserted in one go (fast typing can coalesce several keystrokes into one change).
+    /// A trigger counts only if its completing Space/Return is among the inserted units;
+    /// characters typed after it stay in place (the caller keeps the caret after them).
+    public func detect(_ context: BlockContext, insertedLength: Int) -> BlockAction? {
+        let units = Array(context.textBeforeCaret.utf16)
+        guard insertedLength > 0 else { return nil }
+        let earliestCut = max(1, units.count - insertedLength + 1)
+        var cut = units.count
+        while cut >= earliestCut {
+            let last = units[cut - 1]
+            if last == Unit.space || Unit.isParagraphSeparator(last) {
+                // Cutting right after an ASCII unit never splits a surrogate pair.
+                let prefix = String(decoding: units[..<cut], as: UTF16.self)
+                if let action = detect(BlockContext(textBeforeCaret: prefix, start: context.start)) {
+                    return action
+                }
+            }
+            cut -= 1
+        }
+        return nil
     }
 
     public func detect(_ context: BlockContext) -> BlockAction? {
@@ -138,8 +153,7 @@ public struct BlockTriggerDetector: Sendable {
               enabled.contains(match.trigger) else { return nil }
         return BlockAction(
             trigger: match.trigger,
-            deleteRange: TextRange(location: start + p, length: paragraph.count),
-            order: .styleThenDelete
+            deleteRange: TextRange(location: start + p, length: paragraph.count)
         )
     }
 
@@ -168,8 +182,7 @@ public struct BlockTriggerDetector: Sendable {
         return BlockAction(
             trigger: trigger,
             // The paragraph text including trailing blanks and the break just typed.
-            deleteRange: TextRange(location: start + p, length: units.count - p),
-            order: .deleteThenStyle
+            deleteRange: TextRange(location: start + p, length: units.count - p)
         )
     }
 

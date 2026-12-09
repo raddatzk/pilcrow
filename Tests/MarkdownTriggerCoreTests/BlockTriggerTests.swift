@@ -21,7 +21,7 @@ struct SpaceTriggerTests {
     ])
     func triggersAtDocumentStart(prefix: String, trigger: BlockTrigger) {
         let action = detect(prefix)
-        #expect(action == BlockAction(trigger: trigger, deleteRange: TextRange(location: 0, length: prefix.utf16Length), order: .styleThenDelete))
+        #expect(action == BlockAction(trigger: trigger, deleteRange: TextRange(location: 0, length: prefix.utf16Length)))
     }
 
     @Test(arguments: ["# ", "## ", "> ", "[ ] "])
@@ -92,7 +92,7 @@ struct SpaceTriggerTests {
 struct NewlineTriggerTests {
     @Test func codeFence() {
         let action = detect("```\n")
-        #expect(action == BlockAction(trigger: .codeBlock, deleteRange: TextRange(location: 0, length: 4), order: .deleteThenStyle))
+        #expect(action == BlockAction(trigger: .codeBlock, deleteRange: TextRange(location: 0, length: 4)))
         #expect(action?.style == .monostyled)
     }
 
@@ -111,7 +111,7 @@ struct NewlineTriggerTests {
     @Test(arguments: ["---\n", "\u{2014}\n", "\u{2014}-\n", "--- \n"])
     func divider(text: String) {
         let action = detect("x\n" + text, start: 5)
-        #expect(action == BlockAction(trigger: .divider, deleteRange: TextRange(location: 7, length: text.utf16Length), order: .deleteThenStyle))
+        #expect(action == BlockAction(trigger: .divider, deleteRange: TextRange(location: 7, length: text.utf16Length)))
     }
 
     @Test(arguments: ["----\n", "--\n", "\u{2014}\u{2014}\n", "\u{2013}\n", "- - -\n", "***\n", "a---\n"])
@@ -138,6 +138,48 @@ struct NewlineTriggerTests {
         let d = BlockTriggerDetector(enabled: [.codeBlock])
         #expect(detect("---\n", using: d) == nil)
         #expect(detect("```\n", using: d) != nil)
+    }
+}
+
+@Suite("Coalesced insertions")
+struct BurstTests {
+    private func detect(_ text: String, inserted: Int, start: Int = 0) -> BlockAction? {
+        detector.detect(BlockContext(textBeforeCaret: text, start: start), insertedLength: inserted)
+    }
+
+    @Test func spaceTriggerFollowedByTypedText() {
+        // "# X" arrived as one change after the paragraph break.
+        #expect(detect("a\n# X", inserted: 3, start: 10)?.deleteRange == TextRange(location: 12, length: 2))
+    }
+
+    @Test func triggerCharacterMustBeAmongInsertedUnits() {
+        // "# " was typed earlier (e.g. the conversion was undone); only "X" is new.
+        #expect(detect("# X", inserted: 1) == nil)
+        #expect(detect("# XY", inserted: 2) == nil)
+    }
+
+    @Test func singleInsertionBehavesLikePlainDetect() {
+        #expect(detect("## ", inserted: 1)?.trigger == .subheading)
+        #expect(detect("## x", inserted: 1) == nil)
+    }
+
+    @Test func returnTriggerFollowedByTypedText() {
+        let action = detect("```\nab", inserted: 3)
+        #expect(action == BlockAction(trigger: .codeBlock, deleteRange: TextRange(location: 0, length: 4)))
+    }
+
+    @Test func latestTriggerWins() {
+        // Two paragraph starts inside one burst is not realistic, but the most recent
+        // completed trigger is the one at the caret's paragraph.
+        #expect(detect("x\n> ", inserted: 4)?.trigger == .blockQuote)
+    }
+
+    @Test func emojiInBurstDoesNotBreakDecoding() {
+        #expect(detect("# 😀", inserted: 3)?.deleteRange == TextRange(location: 0, length: 2))
+    }
+
+    @Test func zeroOrNegativeInsertion() {
+        #expect(detect("# ", inserted: 0) == nil)
     }
 }
 
