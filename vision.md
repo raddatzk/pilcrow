@@ -29,7 +29,7 @@ Notes database directly and does not use AppleScript for content.
   The app therefore needs its own onboarding: check status, open System Settings via
   `x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility`, and
   explain what to enter there manually.
-- Name: **pilcrow**. Bundle ID: `<your-reverse-domain>.pilcrow` (ask me if not set).
+- Name: **pilcrow**. Bundle ID: `me.raddatz.pilcrow`.
   `os.Logger` subsystem = bundle ID. Cask name later: `pilcrow`.
 - Icon / symbol: the pilcrow sign **¶**, i.e. the SF Symbol `paragraphsign`
   (menu bar icon).
@@ -54,32 +54,78 @@ Notes already handles lists (`- `, `* `, `1. `) on its own, so build **nothing**
 - `**text**` → bold, `*text*` / `_text_` → italic, `~~text~~` → strikethrough
 - Optional, phase 3: `[text](url)` → link
 
-### Templates
+### Templates (added later to the brief)
+
+The core idea: type a **slash command** in a note, get a list of the available templates,
+pick one, press **Return**, and it is inserted.
 
 - Templates are **Markdown files** in a freely selectable folder (default:
-  `~/Library/Application Support/<App>/Templates`; iCloud Drive should work too).
-  Optional YAML front matter: `name`, `abbrev` (abbreviation that triggers it), `mode`
+  `~/Library/Application Support/pilcrow/Templates`; iCloud Drive should work too).
+  Optional YAML front matter: `name`, `abbrev` (short name to filter/trigger by), `mode`
   (`insert` = insert at the cursor position | `newNote` = create a new note in the current folder).
 - Placeholders: `{{date}}`, `{{date:<ICU format>}}`, `{{time}}`, `{{weekday}}`, `{{week}}`
   (ISO calendar week), `{{clipboard}}`, `{{cursor}}` (where the cursor ends up after insertion).
   Date and weekday in the system language.
 - Triggers:
-  1. Global shortcut (configurable, default ⌃⌥T) opens a small floating picker
-     (NSPanel, fuzzy search, keyboard-only), positioned at the cursor if possible
-     (position via `AXBoundsForRange`).
-  2. Abbreviation in the text: `;;<abbrev>` + Space/Tab is replaced by the template.
-  3. Menu bar: list of templates, "Open Templates Folder", "Reload".
-- Insertion: the template is rendered (placeholders replaced), put on the pasteboard as
-  Markdown, and inserted via the Notes menu item **"Paste as Markdown"** (Edit menu,
-  macOS 27) using AXPress. That way Apple's own converter does the conversion (headings,
-  lists, tables …). The pasteboard is backed up **completely** beforehand (all items and
-  types) and restored afterwards. The temporary entry is marked as
-  `org.nspasteboard.TransientType` so clipboard managers ignore it.
-- `{{cursor}}`: when rendering, insert a unique marker; after pasting, search for it via AX
-  in the current line/note, select it and delete it so the cursor sits there.
+  1. **Primary: slash command.** Typing `/` at the start of a line (or after whitespace,
+     so URLs, paths and dates like `1/2` don't trigger it) opens a small floating picker
+     at the cursor (NSPanel, position via `AXBoundsForRange`). It lists the templates;
+     typing further characters filters them (fuzzy), ↑/↓ moves, **Return inserts**,
+     Esc cancels and leaves the typed text untouched. On insert, the `/query` text is
+     removed from the note.
+  2. Secondary, optional: a configurable global shortcut that opens the same picker, and
+     the menu bar (list of templates, "Open Templates Folder", "Reload").
+  3. Dropped for now: the `;;<abbrev>` text expansion from the first draft; the slash
+     picker covers it (`/abbrev` + Return).
+- Open questions for the spike: can the picker capture ↑/↓/Return/Esc **without** an
+  event tap that consumes keys (which would require Input Monitoring / PostEvent)?
+  Options: the panel becomes key window while the query is typed into it, vs. the query
+  stays in the note and only the selection keys are intercepted. Whichever needs fewer
+  permissions and does not break Notes' focus/undo wins.
+- Insertion: the template is rendered (placeholders replaced) and inserted through the
+  Markdown insertion path described below.
+- `{{cursor}}`: when rendering, insert a unique marker; after inserting, search for it via
+  AX in the current line/note, select it and delete it so the cursor sits there.
 - `mode: newNote`: create a new note via the "New Note" menu item using AXPress, then
   insert as above.
 - Reload the templates folder on changes (FSEvents/DispatchSource).
+
+### Markdown insertion (separate feature, also used by templates)
+
+Insert arbitrary Markdown (e.g. from the clipboard or a file) into a note as proper Notes
+formatting. Templates use the same path internally.
+
+- Preferred mechanism: put the Markdown on the pasteboard and trigger Notes' own
+  **"Paste as Markdown"** menu item (Edit menu, macOS 27, if it exists; verify in the
+  spike) via AXPress, so Apple's converter does the work.
+- The pasteboard is backed up **completely** beforehand (all items and types) and
+  restored afterwards. The temporary entry is marked as `org.nspasteboard.TransientType`
+  so clipboard managers ignore it.
+- **Notes only supports a reduced feature set**, so pilcrow normalizes the Markdown
+  *before* handing it over, with a defined, tested mapping instead of whatever the
+  converter happens to do. Starting point (every row to be verified in the spike):
+
+  | Markdown | Notes | Handling |
+  |---|---|---|
+  | `#` | Title or Heading (tbd) | native |
+  | `##`, `###` | Heading / Subheading | native |
+  | `####`–`######` | – | downgrade to Subheading or bold body text |
+  | `-`, `*`, `1.` lists, nesting | bulleted / dashed / numbered lists | native, check nesting depth |
+  | `- [ ]`, `- [x]` | checklist (checked/unchecked) | native |
+  | `>` | block quote | native; nested quotes flattened |
+  | `**`, `*`/`_`, `~~` | bold, italic, strikethrough | native |
+  | `` `code` `` (inline) | – (no inline monospace) | tbd: keep backticks or plain text |
+  | fenced code block | monostyled paragraph | native |
+  | `[text](url)` | link | native |
+  | tables (GFM) | Notes table | native, check alignment/inline formatting in cells |
+  | `---` | divider (Notes 27) | if supported, else dropped |
+  | images `![]()` | – | downgrade to link |
+  | raw HTML, footnotes, definition lists | – | stripped / converted to plain text |
+
+- Normalization lives in a pure Swift module (no AppKit) with unit tests, like
+  `MarkdownTriggerCore`.
+- Fallback if "Paste as Markdown" is missing or unreliable: tbd after the spike (e.g.
+  converting to RTF/HTML on the pasteboard and pasting normally, then verifying the result).
 
 ### Behavior
 
@@ -90,8 +136,8 @@ Notes already handles lists (`- `, `* `, `1. `) on its own, so build **nothing**
   cursor is where the user expects it.
 - A ⌘Z right after a conversion should ideally restore the raw text. Investigate how
   Notes' undo history behaves and document what is feasible.
-- The pasteboard is not touched (by the Markdown triggers; templates are the exception
-  described above).
+- The pasteboard is not touched by the Markdown triggers. Only Markdown insertion
+  (and therefore templates) uses it, with a full backup and restore as described above.
 - Menu bar: global on/off, individual triggers on/off, permission status,
   "Launch at Login" (`SMAppService`), Quit.
 
@@ -123,6 +169,9 @@ Notes already handles lists (`- `, `* `, `1. `) on its own, so build **nothing**
   formatting to apply). **Fully covered by unit tests**, including edge cases (asterisks in
   the middle of a word, `**` with no content, escaping with `\*`, Unicode/emoji,
   UTF-16 offsets ↔ AX ranges).
+- `MarkdownNormalizer` (name tbd): pure Swift module that maps arbitrary Markdown onto the
+  subset Notes supports (see the table above) and renders template placeholders. Fully
+  unit-tested.
 - `NotesAX`: thin wrapper around AXUIElement/AXObserver (finding elements, reading and
   setting ranges, menu lookup, AXPress). Cleanly typed errors, no crash when Notes quits
   or restarts.
@@ -140,6 +189,10 @@ Notes already handles lists (`- `, `* `, `1. `) on its own, so build **nothing**
   permission for Notes, finding the note's text element (print role and attributes),
   reading the current line and cursor range, selecting a range, triggering a Format menu
   item via AXPress.
+- Also check: does "Paste as Markdown" exist in Notes 27's Edit menu, can it be triggered
+  via AXPress, and what does it do with each row of the Markdown table above; how a
+  picker panel can receive ↑/↓/Return/Esc for the slash command without extra
+  permissions.
 - Report: what works, what doesn't, which permissions are actually required, which
   trigger detection is recommended, what the actual menu shortcuts are, how ⌘Z behaves.
 
@@ -152,13 +205,19 @@ Notes already handles lists (`- `, `* `, `1. `) on its own, so build **nothing**
 - Bold, italic and strikethrough work, including several times per line, and the cursor
   ends up in the right place afterwards.
 
-**Phase 4: Polish and distribution**
+**Phase 4: Markdown insertion and templates**
+- Markdown insertion works with the normalization mapping; unsupported elements degrade
+  as documented, never silently disappear without a rule.
+- Slash-command picker lists the templates, filters as you type, inserts on Return,
+  cancels cleanly on Esc; `{{cursor}}` and `mode: newNote` work.
+- Pasteboard is fully restored afterwards (all items and types).
+- Tests for the normalizer and placeholder rendering green.
+
+**Phase 5: Polish and distribution**
 - Onboarding, settings, login item, optionally links.
 - Build script: archive, signing (Developer ID), `notarytool`, staple, DMG or ZIP.
   Optionally a GitHub Actions workflow and a cask template.
 - README covering setup, permissions and known limitations.
-
-(The brief does not assign templates to a phase; to be scheduled.)
 
 ## Out of scope
 
