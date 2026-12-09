@@ -614,8 +614,10 @@ enum Spike {
             }
             if hid { e.post(tap: .cghidEventTap) } else { e.postToPid(app.processIdentifier) }
         }
-        pump(0.03)
+        pump(typeDelay)
     }
+
+    static var typeDelay = 0.03
 
     static func typeText(_ s: String, hid: Bool) {
         if hid && NSWorkspace.shared.frontmostApplication?.bundleIdentifier != notesBundleID {
@@ -773,6 +775,19 @@ enum Spike {
             case "key-hid": key(a[0], hid: true)
             case "observe-start": observeStart()
             case "settle": settle = Double(a[0])!
+            case "speed": typeDelay = Double(a[0])!
+            case "here":
+                // Paragraph at the caret, one line, with styles.
+                if let el = focused(), let sel = AX.range(AX.attr(el, kAXSelectedTextRangeAttribute)),
+                   let ln = (AX.param(el, kAXLineForIndexParameterizedAttribute, sel.location as CFNumber).1 as? NSNumber)?.intValue {
+                    dumpLines(from: ln, count: 1)
+                }
+            case "lastlines":
+                // Dump the last N paragraphs with their styles (works across attachments).
+                if let el = focused(), let n = AX.int(el, kAXNumberOfCharactersAttribute),
+                   let last = (AX.param(el, kAXLineForIndexParameterizedAttribute, max(0, n - 1) as CFNumber).1 as? NSNumber)?.intValue {
+                    dumpLines(from: max(0, last - Int(a[0])! + 1), count: Int(a[0])!)
+                }
             case "reset-typing": resetTyping = a.first == "1"; if a.count > 1 { resetDelay = Double(a[1])! }
             // block <prefixLen> <char> <mods>   |  block-path <prefixLen> i j [k]
             case "block": convertBlock(prefixLen: Int(a[0])!, char: a[1], mods: Int(a[2])!)
@@ -788,6 +803,22 @@ enum Spike {
             case "reset-key": resetViaKey = a.first == "1"
             case "paste-md": pasteMarkdown(file: a[0])
             case "lines": dumpLines(from: Int(a[0])!, count: Int(a[1])!)
+            case "replace":
+                // replace <loc> <len> <text…>: try AXReplaceRangeWithText with a few parameter shapes.
+                if let el = focused() {
+                    let r = AX.rangeValue(Int(a[0])!, Int(a[1])!)
+                    let text = a.dropFirst(2).joined(separator: " ")
+                    let shapes: [(String, CFTypeRef)] = [
+                        ("array[range,string]", [r, text as CFString] as CFArray),
+                        ("dict{AXRange,AXReplacementString}", ["AXRange": r, "AXReplacementString": text] as CFDictionary),
+                    ]
+                    for (label, param) in shapes {
+                        let selBefore = AX.describe(AX.attr(el, kAXSelectedTextRangeAttribute), showText: false)
+                        let (err, v) = AX.param(el, "AXReplaceRangeWithText", param)
+                        out("AXReplaceRangeWithText \(label): \(err.name) -> \(AX.describe(v, showText: true)); sel \(selBefore) -> \(AX.describe(AX.attr(el, kAXSelectedTextRangeAttribute), showText: false))")
+                        if err == .success { break }
+                    }
+                }
             case "fill":
                 let n = Int(a[0])!
                 let text = (1...n).map { "Line \($0) lorem ipsum dolor sit amet, consectetur adipiscing elit." }.joined(separator: "\n")
