@@ -21,6 +21,9 @@ Notes database directly and does not use AppleScript for content.
 - **No App Sandbox** (the AX APIs are not supported in sandboxed apps). Distribution as a
   Developer ID–signed, notarized app with Hardened Runtime. An Apple Developer account is
   available. Later, optionally, a Homebrew cask in my own tap.
+  *Added in Dec 2026: self-updates with Sparkle 2, like the sibling apps (appcast on the
+  latest GitHub release, daily check, EdDSA-signed; see `docs/RELEASE.md`). It is the only
+  network access and the only third-party dependency.*
 - Permission model in macOS 27: the former "Accessibility" permission has been called
   "Device Control" since 27.0 and "System & App Protection Override" from 27.3 on.
   Grants are now per target app (new key `kAXTrustedCheckOptionTargetBundleIdentifier`,

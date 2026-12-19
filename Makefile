@@ -10,8 +10,9 @@ CONFIG ?= debug
 
 all: test build
 
+# Package.resolved pins Sparkle; the build must not rewrite it (CI would see a dirty tree).
 test:
-	swift test
+	swift test --only-use-versions-from-resolved-file
 
 build:
 	IDENTITY="$(IDENTITY)" CONFIG=$(CONFIG) scripts/build-app.sh

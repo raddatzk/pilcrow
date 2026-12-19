@@ -12,7 +12,8 @@ Notes stays the only place your notes live:
 - pilcrow works through macOS Accessibility and Notes' own menus, the way a person would.
 - It never reads or writes the Notes database.
 - It uses no AppleScript for content, injects no code and uses no private APIs.
-- It sends nothing over the network and doesn't log note content.
+- It sends nothing about you or your notes over the network and doesn't log note content.
+  The only download is the update feed from GitHub, once a day (switchable in the menu).
 
 ## What it does
 
@@ -65,7 +66,7 @@ there, use "Open Templates Folder…" in the menu. They can use these placeholde
 - Block quotes and templates with `{{cursor}}` take two.
 
 The menu bar icon (¶) has a master switch, a switch per trigger, the templates folder,
-Launch at Login, and the welcome window with a cheat sheet. The app is in English and
+Launch at Login, the welcome window with a cheat sheet, and updates. The app is in English and
 German.
 
 ## Install
@@ -75,6 +76,10 @@ brew install --cask raddatzk/tap/pilcrow
 ```
 
 Or download the zip from the releases page and move `pilcrow.app` to Applications.
+
+pilcrow updates itself with [Sparkle](https://sparkle-project.org): it checks the latest GitHub
+release once a day ("Check for Updates Daily" in the menu) and on "Check for Updates…". A
+Homebrew install updates the same way; `brew upgrade` leaves it alone.
 
 On first launch, pilcrow asks for one permission: **System Settings › Privacy & Security ›
 Device Control and Data Access** (called Accessibility before macOS 27). It needs this to
@@ -113,9 +118,13 @@ The Device Control permission is tied to the signing identity. `make build` ther
 with Developer ID, so dev builds and the installed app share one grant. With
 `IDENTITY="Apple Development"` or `IDENTITY=-` (ad-hoc), a build needs its own grant.
 
+The only dependency is Sparkle 2 (self-updates), pinned in `Package.resolved`.
+`scripts/build-app.sh` embeds `Sparkle.framework` and signs it with the app's identity. Debug
+builds (`make build`, `make run`) and builds without a Sparkle public key don't update themselves.
+
 Releases are built by CI from a `v*` tag:
 - Developer ID signing, notarization and stapling,
-- a GitHub release,
+- a GitHub release with the zip and Sparkle's `appcast.xml`,
 - and the cask in `raddatzk/homebrew-tap`.
 
 No credentials or identities are stored in the repository. See

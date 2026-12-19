@@ -4,10 +4,12 @@ import SwiftUI
 @main
 struct PilcrowApp: App {
     @State private var model = AppModel()
+    // Created at launch, so Sparkle's daily check runs without the menu being opened.
+    @State private var updater = Updater.shared
 
     var body: some Scene {
         MenuBarExtra {
-            MenuContent(model: model)
+            MenuContent(model: model, updater: updater)
         } label: {
             Image(systemName: "paragraphsign")
                 .accessibilityLabel("pilcrow")
@@ -16,9 +18,10 @@ struct PilcrowApp: App {
     }
 }
 
-/// The menu bar menu: global switch, triggers, templates, permission, login item, quit.
+/// The menu bar menu: global switch, triggers, templates, permission, login item, updates, quit.
 struct MenuContent: View {
     @Bindable var model: AppModel
+    @Bindable var updater: Updater
 
     var body: some View {
         Toggle("Enabled", isOn: $model.isEnabled)
@@ -67,7 +70,19 @@ struct MenuContent: View {
 
         Divider()
 
-        Text(verbatim: "pilcrow \(model.version)")
+        Section("Updates") {
+            Text(verbatim: "pilcrow \(model.version)")
+            if updater.isAvailable {
+                Button("Check for Updates…") { updater.checkForUpdates() }
+                    .disabled(!updater.canCheck)
+                Toggle("Check for Updates Daily", isOn: $updater.checksAutomatically)
+            } else {
+                Text("This build doesn’t update itself.")
+            }
+        }
+
+        Divider()
+
         Button("Quit pilcrow") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")
             .onAppear { model.refreshSystemState() }

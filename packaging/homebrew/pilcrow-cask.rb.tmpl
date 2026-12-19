@@ -10,6 +10,8 @@ cask "pilcrow" do
   desc "Menu bar app that turns Markdown typed in Apple Notes into Notes formatting"
   homepage "{{HOMEPAGE}}"
 
+  # The app updates itself with Sparkle; `brew upgrade` leaves it alone unless --greedy.
+  auto_updates true
   # arm64 only, like the release build. The app itself requires macOS 27 (LSMinimumSystemVersion).
   depends_on arch: :arm64
 
@@ -21,6 +23,8 @@ cask "pilcrow" do
   # Kept otherwise: the templates folder holds the user's own files.
   zap trash: [
     "~/Library/Application Support/pilcrow",
+    "~/Library/Caches/me.raddatz.pilcrow",
+    "~/Library/HTTPStorages/me.raddatz.pilcrow",
     "~/Library/Preferences/me.raddatz.pilcrow.plist",
   ]
 

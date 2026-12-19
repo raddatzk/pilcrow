@@ -11,6 +11,12 @@
 "Welcome & Cheat Sheet…" = "Willkommen & Übersicht …";
 "Quit pilcrow" = "pilcrow beenden";
 
+/* Updates (Sparkle) */
+"Updates" = "Updates";
+"Check for Updates…" = "Nach Updates suchen …";
+"Check for Updates Daily" = "Täglich nach Updates suchen";
+"This build doesn’t update itself." = "Dieser Build aktualisiert sich nicht selbst.";
+
 /* Formats (as named in the German Notes menus) */
 "Title" = "Titel";
 "Heading" = "Überschrift";
@@ -30,7 +36,7 @@
 "Device Control is allowed" = "Gerätesteuerung ist erlaubt";
 "Device Control is needed" = "Gerätesteuerung wird benötigt";
 "pilcrow reads the text around the cursor in Notes and uses Notes' own Format menu, through macOS Accessibility. Allow pilcrow under System Settings › Privacy & Security › Device Control and Data Access." = "pilcrow liest über die Bedienungshilfen von macOS den Text um den Cursor in Notizen und nutzt das Format-Menü von Notizen. Erlaube pilcrow unter Systemeinstellungen › Datenschutz & Sicherheit › Gerätesteuerung und Datenzugriff.";
-"pilcrow never reads or changes the Notes database, sends nothing over the network and does not log note content." = "pilcrow liest und ändert nie die Notizen-Datenbank, sendet nichts über das Netzwerk und protokolliert keine Notizinhalte.";
+"pilcrow never reads or changes the Notes database, sends nothing about you or your notes over the network and does not log note content. The only thing it downloads is the update feed from GitHub, once a day." = "pilcrow liest und ändert nie die Notizen-Datenbank, sendet nichts über dich oder deine Notizen über das Netzwerk und protokolliert keine Notizinhalte. Das Einzige, was es lädt, ist einmal am Tag der Update-Feed von GitHub.";
 "Open System Settings…" = "Systemeinstellungen öffnen …";
 "At the start of a paragraph" = "Am Absatzanfang";
 "Anywhere" = "Überall";

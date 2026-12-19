@@ -1,7 +1,8 @@
 # Releasing pilcrow
 
 A release produces `pilcrow.app` as a signed, notarized, stapled arm64 bundle. It is
-published as a GitHub release asset (`pilcrow-VERSION.zip`), and the Homebrew cask in
+published as a GitHub release asset (`pilcrow-VERSION.zip`) together with Sparkle's update
+feed (`appcast.xml`), and the Homebrew cask in
 [raddatzk/homebrew-tap](https://github.com/raddatzk/homebrew-tap) is updated so users get
 it with:
 
@@ -18,13 +19,38 @@ pilcrow needs fewer pieces than those:
 - No sandbox entitlements.
 - Just Developer ID and the hardened runtime.
 
+## Self-updates
+
+pilcrow updates itself with **Sparkle 2**, like tapboard and shareparty (decided Dec 2026). It
+reads `https://github.com/raddatzk/pilcrow/releases/latest/download/appcast.xml` once a day
+("Check for Updates Daily" in the menu, on by default) and on "Check for Updates…". The menu's
+Updates section holds both.
+
+- Every update is signed with pilcrow's own EdDSA key (see "Sparkle key" below). The app
+  carries the public half as `SUPublicEDKey`; without it, and in every debug build, the
+  updater stays off and the menu says "This build doesn't update itself".
+- Sparkle compares `CFBundleVersion`, which is the commit count on `main`: it grows with every
+  release. CI checks out the full history (`fetch-depth: 0`) for it.
+- A Homebrew install updates through Sparkle as well; the cask says `auto_updates true`, so
+  `brew upgrade` leaves it alone unless `--greedy`.
+- Sparkle is a SwiftPM binary dependency (`Package.swift`, from 2.11.0), pinned in the
+  committed `Package.resolved`. The builds use `--only-use-versions-from-resolved-file`, so they
+  never rewrite it (a changed file would make the tree dirty and the version `-dirty`). After
+  `swift package update`, commit the new `Package.resolved`.
+- `scripts/build-app.sh` copies `Sparkle.framework` from the SwiftPM build into
+  `Contents/Frameworks`; the executable finds it through the rpath
+  `@executable_path/../Frameworks` (`linkerSettings` in `Package.swift`). The hardened
+  runtime's library validation only loads frameworks signed by the same team, so the script
+  re-signs Sparkle inside-out with pilcrow's identity: `Installer.xpc`, `Downloader.xpc` (with
+  `--preserve-metadata=entitlements`), `Autoupdate`, `Updater.app`, the framework, then the app.
+
 ## Scripts
 
 | Script | What it does |
 | --- | --- |
-| [`scripts/build-app.sh`](../scripts/build-app.sh) | Builds `swift build` (arm64), assembles `build/pilcrow.app`, stamps the version (`git describe` / commit count) and runs codesign with the hardened runtime. `IDENTITY` picks the identity: `Developer ID Application` (default, as released, with a secure `--timestamp`), `Apple Development`, or `-` (ad-hoc). `CONFIG=debug` gives a debug build. |
-| [`scripts/release-app.sh`](../scripts/release-app.sh) | For a tag: runs the tests, builds with Developer ID, notarizes (`notarytool --wait`), staples, checks with Gatekeeper, zips to `build/pilcrow-VERSION.zip`, renders the cask and commits it to the tap checkout. `--dry-run` skips the tag checks and uses the current checkout. |
-| [`scripts/ci-signing.sh`](../scripts/ci-signing.sh) | CI only. `setup` imports the Developer ID identity and the notary API key into a temporary keychain; `cleanup` removes them. It refuses to run outside a CI runner. |
+| [`scripts/build-app.sh`](../scripts/build-app.sh) | Builds `swift build` (arm64), assembles `build/pilcrow.app` with `Sparkle.framework` in `Contents/Frameworks`, stamps the version (`git describe` / commit count, which Sparkle compares) and the Sparkle public key (`SPARKLE_PUBLIC_KEY`), and signs inside-out with the hardened runtime (Sparkle's helpers, the framework, the app). `IDENTITY` picks the identity: `Developer ID Application` (default, as released, with a secure `--timestamp`), `Apple Development`, or `-` (ad-hoc). `CONFIG=debug` gives a debug build. |
+| [`scripts/release-app.sh`](../scripts/release-app.sh) | For a tag: runs the tests, builds with Developer ID, notarizes (`notarytool --wait`), staples, checks with Gatekeeper, zips to `build/pilcrow-VERSION.zip`, writes `build/appcast.xml` with Sparkle's `generate_appcast` (signed with the EdDSA key), renders the cask and commits it to the tap checkout. `--dry-run` skips the tag checks and uses the current checkout. Refuses to go on without a Sparkle public key in the build. |
+| [`scripts/ci-signing.sh`](../scripts/ci-signing.sh) | CI only. `setup` imports the Developer ID identity into a temporary keychain and writes the notary API key and the Sparkle private key to files; `cleanup` removes them. It refuses to run outside a CI runner. |
 
 `make test`, `make build`, `make run` and `make release-dry` wrap them.
 
@@ -49,11 +75,37 @@ concerned:
   - If you create a new one, download the `.p8` right away: Apple offers the download only
     once.
 
-### 2. The Homebrew tap
+### 2. Sparkle key
+
+Sparkle signs every update with an EdDSA key. pilcrow has its own, in the keychain account
+`pilcrow` (separate from the sibling apps' keys), created 19 Dec 2026; its public half is the
+default of `SPARKLE_PUBLIC_KEY` in `scripts/build-app.sh`. Without the public key builds don't update
+themselves and `release-app.sh` (also the CI dry run) stops after the build.
+
+Create it once on your Mac. The private key goes into the login keychain, the public key is
+printed:
+
+```bash
+swift package resolve   # once, if .build/artifacts doesn't exist yet: fetches Sparkle's tools
+.build/artifacts/sparkle/Sparkle/bin/generate_keys --account pilcrow
+```
+
+- Put the printed public key into `scripts/build-app.sh` as the default of
+  `SPARKLE_PUBLIC_KEY` and commit it (it is public). From then on every release build can
+  update itself.
+- Export the private key for CI, store it as the secret `SPARKLE_PRIVATE_KEY` (see "CI
+  secrets"), then delete the file:
+  `.build/artifacts/sparkle/Sparkle/bin/generate_keys --account pilcrow -x sparkle-private-key.txt`.
+- **Don't lose it.** Without the private key no installed copy accepts an update again. Keep a
+  backup: the exported text in a password manager. `generate_keys --account pilcrow -p` prints
+  the public key again; `generate_keys --account pilcrow -f sparkle-private-key.txt` imports
+  the private key on another Mac.
+
+### 3. The Homebrew tap
 
 `raddatzk/homebrew-tap` already exists. The cask is written to `Casks/pilcrow.rb`.
 
-### 3. Local releases (not used)
+### 4. Local releases (not used)
 
 Releases are cut only by CI. The script can also run locally, for debugging the pipeline;
 it then needs the notary credentials as a keychain profile:
@@ -68,17 +120,20 @@ Then, on a clean checkout at the tag, with the tap cloned alongside:
 
 ```bash
 git checkout v0.1.0
-scripts/release-app.sh v0.1.0 ../homebrew-tap   # test, build, notarize, staple, zip, render+commit cask
-# the script prints the two publish commands (gh release create …, git -C ../homebrew-tap push)
+scripts/release-app.sh v0.1.0 ../homebrew-tap   # test, build, notarize, staple, zip, appcast, render+commit cask
+# the script prints the two publish commands (gh release create … zip appcast.xml, git -C ../homebrew-tap push)
 ```
 
-### 4. CI secrets
+The Sparkle key comes from the login keychain (account `pilcrow`); `SPARKLE_KEY_FILE` points
+at an exported one instead.
+
+### 5. CI secrets
 
 The workflow runs in the `release` GitHub Environment:
 
 1. Add the secrets below to that environment (repo → Settings → Environments → `release`).
    They are the same values as for shareparty and sshvault, minus the provisioning
-   profiles.
+   profiles, plus pilcrow's own Sparkle key.
 2. Restrict the environment's deployment refs to `v*` tags, and to `main` for dry runs.
 
 | Secret | How to produce it |
@@ -89,6 +144,15 @@ The workflow runs in the `release` GitHub Environment:
 | `NOTARY_API_KEY_ID` | The API key's Key ID. |
 | `NOTARY_API_ISSUER_ID` | The API key's Issuer ID. |
 | `TAP_TOKEN` | A fine-grained PAT with **Contents: read and write** on `raddatzk/homebrew-tap`. |
+| `SPARKLE_PRIVATE_KEY` | The contents of the file `generate_keys --account pilcrow -x` wrote (see "Sparkle key"). |
+
+With the GitHub CLI, the Sparkle key goes straight from the exported file into the
+environment, then the file is deleted:
+
+```bash
+gh secret set SPARKLE_PRIVATE_KEY --env release --repo raddatzk/pilcrow < sparkle-private-key.txt
+rm sparkle-private-key.txt
+```
 
 These secrets never leave the job:
 - `ci-signing.sh` puts them in a throwaway keychain with a random password and masks that
@@ -102,7 +166,7 @@ with macOS 27 and Xcode 27. `macos-26` ships only Xcode 26. The workflow selects
 ## Cutting a release
 
 1. Make sure `main` is green. The bundle version comes from the tag; `CFBundleVersion` is
-   the commit count.
+   the commit count, which Sparkle compares.
 2. Tag and push:
 
    ```bash
@@ -114,12 +178,15 @@ with macOS 27 and Xcode 27. `macos-26` ships only Xcode 26. The workflow selects
    - tests,
    - Developer ID build,
    - notarization and staple,
-   - a GitHub release with `pilcrow-0.1.0.zip`,
+   - the appcast,
+   - a GitHub release with `pilcrow-0.1.0.zip` and `appcast.xml`,
    - and a cask commit pushed to the tap.
-4. Verify: `brew update && brew install --cask raddatzk/tap/pilcrow`.
+4. Verify: `brew update && brew install --cask raddatzk/tap/pilcrow`, and "Check for Updates…"
+   in an older installed copy.
 
 ### Dry run
 
 Trigger the workflow by hand (Actions → Release → *Run workflow*). It runs the whole path,
-including real signing and notarization, **without** publishing: no GitHub release, no tap
-commit. The notarized zip is kept as a workflow artifact (`pilcrow-app`, 7 days).
+including real signing, notarization and the appcast, **without** publishing: no GitHub
+release, no tap commit. The notarized zip and `appcast.xml` are kept as a workflow artifact
+(`pilcrow-app`, 7 days).
