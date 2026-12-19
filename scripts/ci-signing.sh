@@ -3,7 +3,8 @@
 # (.github/workflows/release.yml). Only for ephemeral runners: it changes the user's keychain
 # search list and refuses to run outside CI.
 #
-#   scripts/ci-signing.sh setup     temporary keychain with the identity and the notary API key
+#   scripts/ci-signing.sh setup     temporary keychain with the identity, the notary API key and
+#                                   the Sparkle key as files
 #   scripts/ci-signing.sh cleanup   delete the keychain and the files again
 #
 # setup reads these variables (GitHub secrets, see docs/RELEASE.md):
@@ -12,7 +13,9 @@
 #   NOTARY_API_KEY_BASE64        base64 of the App Store Connect API key (AuthKey_….p8)
 #   NOTARY_API_KEY_ID            its key ID
 #   NOTARY_API_ISSUER_ID         the issuer ID (empty for an individual key)
-# and appends NOTARY_KEY, NOTARY_KEY_ID and NOTARY_ISSUER to $GITHUB_ENV for release-app.sh.
+#   SPARKLE_PRIVATE_KEY          the Sparkle EdDSA private key (generate_keys --account pilcrow -x)
+# and appends NOTARY_KEY, NOTARY_KEY_ID, NOTARY_ISSUER and SPARKLE_KEY_FILE to $GITHUB_ENV for
+# release-app.sh.
 # pilcrow needs no provisioning profile (no keychain groups, no App Group). The keychain
 # password is random and never leaves the job.
 set -euo pipefail
@@ -27,7 +30,8 @@ die() { echo "ci-signing: $*" >&2; exit 1; }
 
 setup() {
   local v
-  for v in DEVELOPER_ID_P12_BASE64 DEVELOPER_ID_P12_PASSWORD NOTARY_API_KEY_BASE64 NOTARY_API_KEY_ID; do
+  for v in DEVELOPER_ID_P12_BASE64 DEVELOPER_ID_P12_PASSWORD NOTARY_API_KEY_BASE64 NOTARY_API_KEY_ID \
+           SPARKLE_PRIVATE_KEY; do
     [[ -n "${(P)v:-}" ]] || die "secret $v is not set"
   done
   /bin/rm -rf "${WORK:?}"
@@ -64,11 +68,16 @@ setup() {
     die "NOTARY_API_KEY_BASE64 is not an App Store Connect API key (.p8)"
   chmod 600 "$WORK/AuthKey.p8"
 
+  # Sparkle's private key, as generate_appcast --ed-key-file reads it.
+  print -rn -- "$SPARKLE_PRIVATE_KEY" > "$WORK/sparkle.key"
+  chmod 600 "$WORK/sparkle.key"
+
   if [[ -n "${GITHUB_ENV:-}" ]]; then
     {
       echo "NOTARY_KEY=$WORK/AuthKey.p8"
       echo "NOTARY_KEY_ID=$NOTARY_API_KEY_ID"
       echo "NOTARY_ISSUER=${NOTARY_API_ISSUER_ID:-}"
+      echo "SPARKLE_KEY_FILE=$WORK/sparkle.key"
     } >> "$GITHUB_ENV"
   fi
   say "ready: $(security find-identity -v -p codesigning "$KEYCHAIN" | grep -o '"Developer ID Application[^"]*"' | head -1)"

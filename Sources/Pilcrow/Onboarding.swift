@@ -60,7 +60,7 @@ private struct OnboardingView: View {
                     }
                     Text("pilcrow reads the text around the cursor in Notes and uses Notes' own Format menu, through macOS Accessibility. Allow pilcrow under System Settings › Privacy & Security › Device Control and Data Access.")
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("pilcrow never reads or changes the Notes database, sends nothing over the network and does not log note content.")
+                    Text("pilcrow never reads or changes the Notes database, sends nothing about you or your notes over the network and does not log note content. The only thing it downloads is the update feed from GitHub, once a day.")
                         .foregroundStyle(.secondary)
                         .font(.callout)
                         .fixedSize(horizontal: false, vertical: true)
