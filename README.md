@@ -75,7 +75,7 @@ German.
 brew install --cask raddatzk/tap/pilcrow
 ```
 
-Or download the zip from the releases page and move `pilcrow.app` to Applications.
+Or download `pilcrow-….dmg` from the [latest release](https://github.com/raddatzk/pilcrow/releases/latest), open it and drag pilcrow to Applications. It is signed with Developer ID and notarized.
 
 pilcrow updates itself with [Sparkle](https://sparkle-project.org): it checks the latest GitHub
 release once a day ("Check for Updates Daily" in the menu) and on "Check for Updates…". A
@@ -124,7 +124,7 @@ builds (`make build`, `make run`) and builds without a Sparkle public key don't 
 
 Releases are built by CI from a `v*` tag:
 - Developer ID signing, notarization and stapling,
-- a GitHub release with the zip and Sparkle's `appcast.xml`,
+- a GitHub release with the disk image (for downloading by hand), the zip and Sparkle's `appcast.xml`,
 - and the cask in `raddatzk/homebrew-tap`.
 
 No credentials or identities are stored in the repository. See
