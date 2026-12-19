@@ -1,14 +1,18 @@
 # Releasing pilcrow
 
 A release produces `pilcrow.app` as a signed, notarized, stapled arm64 bundle. It is
-published as a GitHub release asset (`pilcrow-VERSION.zip`) together with Sparkle's update
-feed (`appcast.xml`), and the Homebrew cask in
+published as a GitHub release with a disk image (`pilcrow-VERSION.dmg`, for downloading by
+hand), a zip (`pilcrow-VERSION.zip`, for Sparkle and Homebrew) and Sparkle's update feed
+(`appcast.xml`), and the Homebrew cask in
 [raddatzk/homebrew-tap](https://github.com/raddatzk/homebrew-tap) is updated so users get
 it with:
 
 ```bash
 brew install --cask raddatzk/tap/pilcrow
 ```
+
+People without Homebrew download the disk image from the release, open it and drag the app to
+Applications.
 
 The pipeline lives in [`scripts/`](../scripts), [`packaging/`](../packaging) and
 [`.github/workflows/release.yml`](../.github/workflows/release.yml). It is modelled on
@@ -49,7 +53,10 @@ Updates section holds both.
 | Script | What it does |
 | --- | --- |
 | [`scripts/build-app.sh`](../scripts/build-app.sh) | Builds `swift build` (arm64), assembles `build/pilcrow.app` with `Sparkle.framework` in `Contents/Frameworks`, stamps the version (`git describe` / commit count, which Sparkle compares) and the Sparkle public key (`SPARKLE_PUBLIC_KEY`), and signs inside-out with the hardened runtime (Sparkle's helpers, the framework, the app). `IDENTITY` picks the identity: `Developer ID Application` (default, as released, with a secure `--timestamp`), `Apple Development`, or `-` (ad-hoc). `CONFIG=debug` gives a debug build. |
-| [`scripts/release-app.sh`](../scripts/release-app.sh) | For a tag: runs the tests, builds with Developer ID, notarizes (`notarytool --wait`), staples, checks with Gatekeeper, zips to `build/pilcrow-VERSION.zip`, writes `build/appcast.xml` with Sparkle's `generate_appcast` (signed with the EdDSA key), renders the cask and commits it to the tap checkout. `--dry-run` skips the tag checks and uses the current checkout. Refuses to go on without a Sparkle public key in the build. |
+| [`scripts/release-app.sh`](../scripts/release-app.sh) | For a tag: runs the tests, builds with Developer ID, notarizes (`notarytool --wait`), staples, checks with Gatekeeper, zips to `build/pilcrow-VERSION.zip`, packages the stapled app as `build/pilcrow-VERSION.dmg` (`scripts/release-dmg.sh`), writes `build/appcast.xml` with Sparkle's `generate_appcast` (signed with the EdDSA key), renders the cask and commits it to the tap checkout. `--dry-run` skips the tag checks and uses the current checkout. Refuses to go on without a Sparkle public key in the build. |
+| [`scripts/make-dmg.sh`](../scripts/make-dmg.sh) | The app next to a link to Applications in a compressed disk image (`hdiutil`, no Finder scripting, so it runs on CI), signed with the given identity. Used by `release-dmg.sh`. |
+| [`scripts/release-dmg.sh`](../scripts/release-dmg.sh) | The release's disk image: `make-dmg.sh` with Developer ID on the stapled app, then notarize, staple and check with Gatekeeper. Used by `release-app.sh` and `attach-dmg.sh`. |
+| [`scripts/attach-dmg.sh`](../scripts/attach-dmg.sh) | For a release that is already out: takes the app from its zip (nothing is rebuilt), makes the disk image with `release-dmg.sh` and uploads it to that release. Run by the **Disk image** workflow (Actions → Disk image → Run workflow, with the tag). |
 | [`scripts/ci-signing.sh`](../scripts/ci-signing.sh) | CI only. `setup` imports the Developer ID identity into a temporary keychain and writes the notary API key and the Sparkle private key to files; `cleanup` removes them. It refuses to run outside a CI runner. |
 
 `make test`, `make build`, `make run` and `make release-dry` wrap them.
@@ -120,8 +127,8 @@ Then, on a clean checkout at the tag, with the tap cloned alongside:
 
 ```bash
 git checkout v0.1.0
-scripts/release-app.sh v0.1.0 ../homebrew-tap   # test, build, notarize, staple, zip, appcast, render+commit cask
-# the script prints the two publish commands (gh release create … zip appcast.xml, git -C ../homebrew-tap push)
+scripts/release-app.sh v0.1.0 ../homebrew-tap   # test, build, notarize, staple, zip, disk image, appcast, render+commit cask
+# the script prints the two publish commands (gh release create … dmg zip appcast.xml, git -C ../homebrew-tap push)
 ```
 
 The Sparkle key comes from the login keychain (account `pilcrow`); `SPARKLE_KEY_FILE` points
@@ -179,7 +186,7 @@ with macOS 27 and Xcode 27. `macos-26` ships only Xcode 26. The workflow selects
    - Developer ID build,
    - notarization and staple,
    - the appcast,
-   - a GitHub release with `pilcrow-0.1.0.zip` and `appcast.xml`,
+   - a GitHub release with `pilcrow-0.1.0.dmg`, `pilcrow-0.1.0.zip` and `appcast.xml`,
    - and a cask commit pushed to the tap.
 4. Verify: `brew update && brew install --cask raddatzk/tap/pilcrow`, and "Check for Updates…"
    in an older installed copy.
@@ -188,5 +195,5 @@ with macOS 27 and Xcode 27. `macos-26` ships only Xcode 26. The workflow selects
 
 Trigger the workflow by hand (Actions → Release → *Run workflow*). It runs the whole path,
 including real signing, notarization and the appcast, **without** publishing: no GitHub
-release, no tap commit. The notarized zip and `appcast.xml` are kept as a workflow artifact
+release, no tap commit. The notarized disk image, zip and `appcast.xml` are kept as a workflow artifact
 (`pilcrow-app`, 7 days).
