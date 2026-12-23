@@ -1,9 +1,9 @@
 import AppKit
 import Foundation
 import MarkdownTriggerCore
+import NotesAX
 import Observation
 import Permissions
-import os
 
 /// App state: settings (persisted in UserDefaults), permission status, engine wiring.
 @MainActor
@@ -12,9 +12,13 @@ final class AppModel {
     var isEnabled: Bool {
         didSet {
             defaults.set(isEnabled, forKey: Keys.enabled)
-            engine.isEnabled = isEnabled
+            if !isEnabled { clearPause() }
+            applyEnabled()
         }
     }
+
+    /// Set while pilcrow is paused. Not saved: after a restart it works again.
+    private(set) var pausedUntil: Date? { didSet { applyEnabled() } }
 
     private(set) var enabledBlockTriggers: Set<BlockTrigger> {
         didSet {
@@ -29,7 +33,6 @@ final class AppModel {
             let disabled = InlineTrigger.allCases.filter { !enabledInlineTriggers.contains($0) }.map(\.rawValue)
             defaults.set(disabled, forKey: Keys.disabledInlineTriggers)
             engine.inlineDetector.enabled = enabledInlineTriggers
-        engine.templatesEnabled = templatesEnabled
         }
     }
 
@@ -40,14 +43,17 @@ final class AppModel {
         }
     }
 
-    /// Mirrors the system's login item state; refreshed when the menu opens.
+    /// Mirrors the system's state; refreshed when the popover, the menu or Settings opens.
     private(set) var launchAtLogin = LoginItem.isEnabled
+    private(set) var loginItemNeedsApproval = LoginItem.needsApproval
+    private(set) var isNotesRunning = NotesApp.running != nil
 
     @ObservationIgnored let permissions: PermissionMonitor
     @ObservationIgnored private let engine = TriggerEngine()
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored private let onboarding = OnboardingWindow()
-    @ObservationIgnored private let log = Logger(subsystem: Log.subsystem, category: "app")
+    @ObservationIgnored private var pauseTimer: Timer?
+    @ObservationIgnored private var wakeToken: NSObjectProtocol?
 
     private enum Keys {
         static let enabled = "enabled"
@@ -73,7 +79,22 @@ final class AppModel {
         engine.detector.enabled = enabledBlockTriggers
         engine.inlineDetector.enabled = enabledInlineTriggers
         engine.templatesEnabled = templatesEnabled
-        startEngine = { [engine] trusted in trusted ? engine.start() : engine.stop() }
+        startEngine = { [weak self] trusted in
+            guard let self, isStarted else { return }
+            trusted ? engine.start() : engine.stop()
+        }
+    }
+
+    @ObservationIgnored private var isStarted = false
+
+    /// Starts converting. Separate from `init`, so that RenderSelfTest can draw the views without it.
+    func start() {
+        isStarted = true
+        // Timers stand still while the Mac sleeps: end a pause that ran out meanwhile.
+        wakeToken = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.schedulePauseEnd() }
+        }
 
         if permissions.isTrusted { engine.start() }
 
@@ -83,6 +104,55 @@ final class AppModel {
             Task { @MainActor [weak self] in self?.showWelcome() }
         }
     }
+
+    // MARK: On, off, paused
+
+    /// Whether pilcrow converts right now (as soon as Notes is in front).
+    var isActive: Bool { isEnabled && pausedUntil == nil && permissions.isTrusted }
+
+    var statusText: String {
+        if !permissions.isTrusted { return String(localized: "Needs Device Control") }
+        if !isEnabled { return String(localized: "Off") }
+        if let pausedUntil {
+            return String(localized: "Paused until \(pausedUntil.formatted(date: .omitted, time: .shortened))")
+        }
+        return isNotesRunning ? String(localized: "On · working in Notes") : String(localized: "On · Notes isn’t open")
+    }
+
+    func pause(for duration: TimeInterval) {
+        guard isEnabled else { return }
+        pausedUntil = Date().addingTimeInterval(duration)
+        schedulePauseEnd()
+    }
+
+    func pauseUntilTomorrow() {
+        let calendar = Calendar.current
+        guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date())) else { return }
+        pause(for: tomorrow.timeIntervalSinceNow)
+    }
+
+    func resume() { clearPause() }
+
+    private func clearPause() {
+        pauseTimer?.invalidate()
+        pauseTimer = nil
+        if pausedUntil != nil { pausedUntil = nil }
+    }
+
+    /// Ends the pause now if its time has passed, else sets the timer for the time that is left.
+    private func schedulePauseEnd() {
+        pauseTimer?.invalidate()
+        guard let pausedUntil else { return }
+        let left = pausedUntil.timeIntervalSinceNow
+        guard left > 0 else { return clearPause() }
+        pauseTimer = Timer.scheduledTimer(withTimeInterval: left, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.schedulePauseEnd() }
+        }
+    }
+
+    private func applyEnabled() { engine.isEnabled = isEnabled && pausedUntil == nil }
+
+    // MARK: Triggers
 
     func isEnabled(_ trigger: BlockTrigger) -> Bool { enabledBlockTriggers.contains(trigger) }
 
@@ -98,11 +168,17 @@ final class AppModel {
 
     func setLaunchAtLogin(_ on: Bool) {
         LoginItem.setEnabled(on)
+        refreshLoginItem()
+    }
+
+    private func refreshLoginItem() {
         launchAtLogin = LoginItem.isEnabled
+        loginItemNeedsApproval = LoginItem.needsApproval
     }
 
     func refreshSystemState() {
-        launchAtLogin = LoginItem.isEnabled
+        refreshLoginItem()
+        isNotesRunning = NotesApp.running != nil
         permissions.refresh()
     }
 
@@ -116,6 +192,10 @@ final class AppModel {
     func openTemplatesFolder() {
         engine.templates.ensureFolder()
         NSWorkspace.shared.open(engine.templates.folder)
+    }
+
+    func templateNames() -> [String] {
+        engine.templates.templates().map(\.name).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     func showWelcome() {

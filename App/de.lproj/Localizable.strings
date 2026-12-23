@@ -1,21 +1,63 @@
-/* Menu */
+/* Popover and right-click menu */
 "Enabled" = "Aktiv";
-"Block triggers" = "Absatz-Trigger";
-"Inline triggers" = "Text-Trigger";
+"Allow…" = "Erlauben …";
+"Needs Device Control" = "Braucht Gerätesteuerung";
+"Off" = "Aus";
+"Paused until %@" = "Pausiert bis %@";
+"On · working in Notes" = "An · arbeitet in Notizen";
+"On · Notes isn’t open" = "An · Notizen ist nicht geöffnet";
+"All triggers are off. Switch them on in Settings." = "Alle Auslöser sind aus. In den Einstellungen kannst du sie einschalten.";
+"Resume" = "Fortsetzen";
+"Pause 1 h" = "Pause 1 Std.";
+"Pause for 15 Minutes" = "15 Minuten pausieren";
+"Pause for 1 Hour" = "1 Stunde pausieren";
+"Pause Until Tomorrow" = "Bis morgen pausieren";
+"Pause for an hour; right-click for other durations" = "Eine Stunde pausieren; Rechtsklick für andere Zeiten";
 "Templates" = "Vorlagen";
-"/  Insert Template" = "/  Vorlage einfügen";
-"Open Templates Folder…" = "Vorlagenordner öffnen …";
-"Device Control: allowed" = "Gerätesteuerung: erlaubt";
+"Open the templates folder" = "Vorlagenordner öffnen";
+"Settings" = "Einstellungen";
+"Settings…" = "Einstellungen …";
 "Allow Device Control…" = "Gerätesteuerung erlauben …";
-"Launch at Login" = "Bei der Anmeldung öffnen";
 "Welcome & Cheat Sheet…" = "Willkommen & Übersicht …";
-"Quit pilcrow" = "pilcrow beenden";
-
-/* Updates (Sparkle) */
-"Updates" = "Updates";
+"Version %@" = "Version %@";
 "Check for Updates…" = "Nach Updates suchen …";
-"Check for Updates Daily" = "Täglich nach Updates suchen";
-"This build doesn’t update itself." = "Dieser Build aktualisiert sich nicht selbst.";
+"Quit pilcrow" = "pilcrow beenden";
+"Window" = "Fenster";
+"Close" = "Schließen";
+
+/* Settings: General */
+"pilcrow Settings" = "pilcrow-Einstellungen";
+"General" = "Allgemein";
+"Open at login" = "Bei der Anmeldung öffnen";
+"Allow pilcrow under Login Items to finish." = "Erlaube pilcrow noch unter „Anmeldeobjekte“.";
+"Open Login Items…" = "Anmeldeobjekte öffnen …";
+"Updates" = "Updates";
+"Check for updates every day" = "Täglich nach Updates suchen";
+"Check Now" = "Jetzt suchen";
+"This build doesn’t update itself: it is a development build." = "Dieser Build aktualisiert sich nicht selbst: Es ist ein Entwicklungs-Build.";
+"Last checked %@. Installed with Homebrew? Updates come here too; `brew upgrade` leaves pilcrow alone." = "Zuletzt gesucht: %@. Mit Homebrew installiert? Updates kommen auch hier; `brew upgrade` lässt pilcrow in Ruhe.";
+"Installed with Homebrew? Updates come here too; `brew upgrade` leaves pilcrow alone." = "Mit Homebrew installiert? Updates kommen auch hier; `brew upgrade` lässt pilcrow in Ruhe.";
+"Permission" = "Berechtigung";
+"Device Control" = "Gerätesteuerung";
+"Allowed" = "Erlaubt";
+"pilcrow needs it to read the text around the cursor in Notes and to use Notes’ Format menu." = "pilcrow braucht sie, um in Notizen den Text um den Cursor zu lesen und das Format-Menü zu nutzen.";
+"Help" = "Hilfe";
+"Welcome & Cheat Sheet" = "Willkommen & Übersicht";
+"Show" = "Anzeigen";
+
+/* Settings: Triggers and Templates */
+"Triggers" = "Auslöser";
+"Insert templates with /" = "Vorlagen mit / einfügen";
+"Type / at the start of a paragraph or after a space, choose a template with ↑ and ↓ and insert it with ↩." = "Tippe / am Absatzanfang oder nach einem Leerzeichen, wähle mit ↑ und ↓ eine Vorlage und füge sie mit ↩ ein.";
+"Your templates" = "Deine Vorlagen";
+"No templates yet." = "Noch keine Vorlagen.";
+"Open Templates Folder…" = "Vorlagenordner öffnen …";
+"Each template is a Markdown file; its name is the name in the list." = "Jede Vorlage ist eine Markdown-Datei; ihr Name steht in der Liste.";
+"Placeholders" = "Platzhalter";
+"Date and time" = "Datum und Uhrzeit";
+"Day of the week" = "Wochentag";
+"Text on the clipboard" = "Text in der Zwischenablage";
+"Where the cursor goes" = "Position des Cursors";
 
 /* Formats (as named in the German Notes menus) */
 "Title" = "Titel";

@@ -27,12 +27,12 @@ pilcrow needs fewer pieces than those:
 
 pilcrow updates itself with **Sparkle 2**, like tapboard and shareparty (decided Dec 2026). It
 reads `https://github.com/raddatzk/pilcrow/releases/latest/download/appcast.xml` once a day
-("Check for Updates Daily" in the menu, on by default) and on "Check for Updates…". The menu's
-Updates section holds both.
+("Check for updates every day" in Settings → General, on by default) and on "Check Now" there or
+"Check for Updates…" in the icon's right-click menu.
 
 - Every update is signed with pilcrow's own EdDSA key (see "Sparkle key" below). The app
   carries the public half as `SUPublicEDKey`; without it, and in every debug build, the
-  updater stays off and the menu says "This build doesn't update itself".
+  updater stays off and Settings says "This build doesn't update itself".
 - Sparkle compares `CFBundleVersion`, which is the commit count on `main`: it grows with every
   release. CI checks out the full history (`fetch-depth: 0`) for it.
 - A Homebrew install updates through Sparkle as well; the cask says `auto_updates true`, so
