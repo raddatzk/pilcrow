@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Observation
 import Sparkle
 import os
@@ -46,8 +46,12 @@ final class Updater {
 
     func checkForUpdates() {
         guard isAvailable else { return }
+        // Without a window the app isn't active, and Sparkle's window would open behind others.
+        NSApp.activate()
         controller.checkForUpdates(nil)
     }
+
+    var lastCheck: Date? { controller.updater.lastUpdateCheckDate }
 
     /// The daily check, a Sparkle setting (kept in the user defaults by Sparkle).
     var checksAutomatically: Bool {

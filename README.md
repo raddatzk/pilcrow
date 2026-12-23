@@ -13,7 +13,7 @@ Notes stays the only place your notes live:
 - It never reads or writes the Notes database.
 - It uses no AppleScript for content, injects no code and uses no private APIs.
 - It sends nothing about you or your notes over the network and doesn't log note content.
-  The only download is the update feed from GitHub, once a day (switchable in the menu).
+  The only download is the update feed from GitHub, once a day (switchable in Settings).
 
 ## What it does
 
@@ -51,7 +51,7 @@ The template is inserted with Notes' own "Paste as Markdown". Your clipboard is 
 afterwards.
 
 Templates are Markdown files in `~/Library/Application Support/pilcrow/Templates`. To get
-there, use "Open Templates Folder…" in the menu. They can use these placeholders:
+there, click "Templates" in the menu bar popover. They can use these placeholders:
 
 | Placeholder | Result |
 |---|---|
@@ -65,9 +65,14 @@ there, use "Open Templates Folder…" in the menu. They can use these placeholde
 - One ⌘Z right after a conversion brings back what you typed.
 - Block quotes and templates with `{{cursor}}` take two.
 
-The menu bar icon (¶) has a master switch, a switch per trigger, the templates folder,
-Launch at Login, the welcome window with a cheat sheet, and updates. The app is in English and
-German.
+**Menu bar**
+- Click the icon (¶) for the main switch, a cheat sheet of the active triggers, a pause (an
+  hour; right-click it for 15 minutes or until tomorrow) and the templates folder.
+- Right-click the icon for a plain menu with the same switch, the welcome window and updates.
+- Settings has three tabs: General (open at login, updates, permission), Triggers (a switch for
+  each one) and Templates.
+
+The app is in English and German.
 
 ## Install
 
@@ -78,7 +83,7 @@ brew install --cask raddatzk/tap/pilcrow
 Or download `pilcrow-….dmg` from the [latest release](https://github.com/raddatzk/pilcrow/releases/latest), open it and drag pilcrow to Applications. It is signed with Developer ID and notarized.
 
 pilcrow updates itself with [Sparkle](https://sparkle-project.org): it checks the latest GitHub
-release once a day ("Check for Updates Daily" in the menu) and on "Check for Updates…". A
+release once a day ("Check for updates every day" in Settings → General) and on "Check for Updates…". A
 Homebrew install updates the same way; `brew upgrade` leaves it alone.
 
 On first launch, pilcrow asks for one permission: **System Settings › Privacy & Security ›

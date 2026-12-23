@@ -1,10 +1,12 @@
 import AppKit
+import MarkdownTriggerCore
 import Permissions
 import SwiftUI
 
 /// The welcome window: what pilcrow does, the one permission it needs (with live status),
 /// and a cheat sheet. Shown on first launch and whenever the permission is missing at
-/// launch; reopened from the menu.
+/// launch; reopened from Settings or the
+/// right-click menu.
 @MainActor
 final class OnboardingWindow {
     private var window: NSWindow?
@@ -73,28 +75,16 @@ private struct OnboardingView: View {
             }
 
             GroupBox("At the start of a paragraph") {
-                cheatSheet([
-                    ("# ", String(localized: "Title")),
-                    ("## ", String(localized: "Heading")),
-                    ("### ", String(localized: "Subheading")),
-                    ("> ", String(localized: "Block Quote")),
-                    ("[ ] ", String(localized: "Checklist")),
-                    ("``` ↩", String(localized: "Monostyled")),
-                    ("--- ↩", String(localized: "Divider")),
-                ])
+                cheatSheet(BlockTrigger.allCases.map { ($0.syntax, $0.title) })
             }
 
             GroupBox("Anywhere") {
-                cheatSheet([
-                    ("**text**", String(localized: "Bold")),
-                    ("*text*  _text_", String(localized: "Italic")),
-                    ("~~text~~ ␣", String(localized: "Strikethrough")),
-                    ("/", String(localized: "Insert a template")),
-                ])
+                cheatSheet(InlineTrigger.allCases.map { ($0.syntax, $0.title) }
+                    + [("/", String(localized: "Insert a template"))])
             }
 
             HStack {
-                Toggle("Launch at Login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
+                Toggle("Open at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
                 Spacer()
                 Button("Done", action: done)
                     .keyboardShortcut(.defaultAction)

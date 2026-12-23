@@ -1,114 +1,63 @@
-import MarkdownTriggerCore
-import SwiftUI
+import AppKit
 
+// A menu bar app without a Dock icon (LSUIElement in App/Info.plist).
 @main
-struct PilcrowApp: App {
-    @State private var model = AppModel()
-    // Created at launch, so Sparkle's daily check runs without the menu being opened.
-    @State private var updater = Updater.shared
-
-    var body: some Scene {
-        MenuBarExtra {
-            MenuContent(model: model, updater: updater)
-        } label: {
-            Image(systemName: "paragraphsign")
-                .accessibilityLabel("pilcrow")
-        }
-        .menuBarExtraStyle(.menu)
+enum PilcrowApp {
+    @MainActor
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        withExtendedLifetime(delegate) { app.run() }
     }
 }
 
-/// The menu bar menu: global switch, triggers, templates, permission, login item, updates, quit.
-struct MenuContent: View {
-    @Bindable var model: AppModel
-    @Bindable var updater: Updater
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var statusItem: StatusItemController?
 
-    var body: some View {
-        Toggle("Enabled", isOn: $model.isEnabled)
-            .keyboardShortcut("e")
-
-        Divider()
-
-        Section("Block triggers") {
-            ForEach(BlockTrigger.allCases, id: \.self) { trigger in
-                Toggle(trigger.menuTitle, isOn: Binding(
-                    get: { model.isEnabled(trigger) },
-                    set: { model.setEnabled(trigger, $0) }
-                ))
-                .disabled(!model.isEnabled)
-            }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        if let index = CommandLine.arguments.firstIndex(of: "--selftest-render"), CommandLine.arguments.count > index + 1 {
+            RenderSelfTest.render(to: URL(filePath: CommandLine.arguments[index + 1]))
+            NSApp.terminate(nil)
+            return
         }
-
-        Section("Inline triggers") {
-            ForEach(InlineTrigger.allCases, id: \.self) { trigger in
-                Toggle(trigger.menuTitle, isOn: Binding(
-                    get: { model.isEnabled(trigger) },
-                    set: { model.setEnabled(trigger, $0) }
-                ))
-                .disabled(!model.isEnabled)
-            }
-        }
-
-        Section("Templates") {
-            Toggle("/  Insert Template", isOn: $model.templatesEnabled)
-                .disabled(!model.isEnabled)
-            Button("Open Templates Folder…") { model.openTemplatesFolder() }
-        }
-
-        Divider()
-
-        if model.permissions.isTrusted {
-            Text("Device Control: allowed")
-        } else {
-            Button("Allow Device Control…") { model.requestPermission() }
-        }
-        Toggle("Launch at Login", isOn: Binding(
-            get: { model.launchAtLogin },
-            set: { model.setLaunchAtLogin($0) }
-        ))
-        Button("Welcome & Cheat Sheet…") { model.showWelcome() }
-
-        Divider()
-
-        Section("Updates") {
-            Text(verbatim: "pilcrow \(model.version)")
-            if updater.isAvailable {
-                Button("Check for Updates…") { updater.checkForUpdates() }
-                    .disabled(!updater.canCheck)
-                Toggle("Check for Updates Daily", isOn: $updater.checksAutomatically)
-            } else {
-                Text("This build doesn’t update itself.")
-            }
-        }
-
-        Divider()
-
-        Button("Quit pilcrow") { NSApplication.shared.terminate(nil) }
-            .keyboardShortcut("q")
-            .onAppear { model.refreshSystemState() }
+        #endif
+        _ = Updater.shared // starts Sparkle's daily check
+        let model = AppModel()
+        let statusItem = StatusItemController(model: model)
+        self.statusItem = statusItem
+        NSApp.mainMenu = makeMainMenu(settings: statusItem)
+        model.start()
     }
-}
 
-extension BlockTrigger {
-    var menuTitle: String {
-        switch self {
-        case .title: "#  " + String(localized: "Title")
-        case .heading: "##  " + String(localized: "Heading")
-        case .subheading: "###  " + String(localized: "Subheading")
-        case .blockQuote: ">  " + String(localized: "Block Quote")
-        case .checklist: "[ ]  " + String(localized: "Checklist")
-        case .codeBlock: "```  " + String(localized: "Monostyled")
-        case .divider: "---  " + String(localized: "Divider")
-        }
+    /// Opening pilcrow again (Finder, Spotlight) shows its settings.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        statusItem?.showSettings()
+        return false
     }
-}
 
-extension InlineTrigger {
-    var menuTitle: String {
-        switch self {
-        case .bold: "**text**  " + String(localized: "Bold")
-        case .italic: "*text*  " + String(localized: "Italic")
-        case .strikethrough: "~~text~~  " + String(localized: "Strikethrough")
+    /// Never visible (no Dock icon), but it gives pilcrow's windows ⌘W, ⌘, and ⌘Q.
+    private func makeMainMenu(settings: StatusItemController) -> NSMenu {
+        let main = NSMenu()
+        func submenu(_ title: String, _ items: [NSMenuItem]) {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let menu = NSMenu(title: title)
+            items.forEach(menu.addItem)
+            item.submenu = menu
+            main.addItem(item)
         }
+        let open = NSMenuItem(title: String(localized: "Settings…"), action: #selector(StatusItemController.showSettings), keyEquivalent: ",")
+        open.target = settings
+        submenu("pilcrow", [
+            open,
+            NSMenuItem(title: String(localized: "Quit pilcrow"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"),
+        ])
+        submenu(String(localized: "Window"), [
+            NSMenuItem(title: String(localized: "Close"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"),
+        ])
+        return main
     }
 }
